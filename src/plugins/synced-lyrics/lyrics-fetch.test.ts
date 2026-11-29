@@ -1,7 +1,11 @@
+import { EventEmitter } from 'node:events';
+import { Readable } from 'node:stream';
+
 import { expect, test } from '@playwright/test';
 
 import { fetchLRCLib } from './lrclib-fetch';
 import {
+  electronLyricsFetch,
   fetchLyricsResponse,
   readLyricsBody,
   validateLyricsRequest,
@@ -12,6 +16,7 @@ for (const host of [
   'lrclib.net',
   'genius.com',
   'ytmbrowseproxy.zvz.be',
+  'b-ytmbrowseproxy.zvz.be',
   'www.megalobiz.com',
 ]) {
   test(`allows HTTPS ${host}`, () => {
@@ -91,7 +96,7 @@ test('fixes credential, redirect and timeout policy; returns no response headers
     (url, init) => {
       expect(url).toBe('https://lrclib.net/');
       expect(init.credentials).toBe('omit');
-      expect(init.redirect).toBe('error');
+      expect(init.redirect).toBe('manual');
       expect(init.signal).toBeInstanceOf(AbortSignal);
       expect(new Headers(init.headers).get('Lrclib-Client')).toContain(
         'YourTune',
@@ -174,4 +179,157 @@ test('validates the entire bounded LRCLib query list before fetching', async () 
     await expect(fetchLRCLib(fetcher, urls)).rejects.toThrow();
   }
   expect(fetched).toBe(false);
+});
+
+test('follows the measured proxy 307 with the original POST and one deadline', async () => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const result = await fetchLyricsResponse((url, init) => {
+    calls.push({ url, init });
+    return Promise.resolve(calls.length === 1
+      ? new Response(null, {
+        status: 307,
+        headers: { location: 'https://b-ytmbrowseproxy.zvz.be/browse?prettyPrint=false' },
+      })
+      : new Response('lyrics'));
+  }, 'https://ytmbrowseproxy.zvz.be/browse?prettyPrint=false', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{"browseId":"lyrics"}',
+  });
+  expect(result.body).toBe('lyrics');
+  expect(calls.map((call) => call.url)).toEqual([
+    'https://ytmbrowseproxy.zvz.be/browse?prettyPrint=false',
+    'https://b-ytmbrowseproxy.zvz.be/browse?prettyPrint=false',
+  ]);
+  expect(calls[1].init.signal).toBe(calls[0].init.signal);
+  for (const { init } of calls) {
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe('{"browseId":"lyrics"}');
+    expect(init.credentials).toBe('omit');
+    expect(init.redirect).toBe('manual');
+  }
+});
+
+for (const location of [
+  'https://evil.example/lyrics',
+  'http://genius.com/lyrics',
+  'file:///etc/passwd',
+  'https://user:password@genius.com/lyrics',
+  'https://genius.com:8443/lyrics',
+]) {
+  test(`rejects redirect ${location} before requesting it`, async () => {
+    let calls = 0;
+    await expect(fetchLyricsResponse(() => {
+      calls++;
+      return Promise.resolve(new Response(null, {
+        status: 302, headers: { location },
+      }));
+    }, 'https://genius.com/')).rejects.toThrow('Disallowed lyrics URL');
+    expect(calls).toBe(1);
+  });
+}
+
+for (const status of [301, 302, 303, 307, 308]) {
+  test(`POST ${status} preserves fetch method semantics and resolves relative Location`, async () => {
+    let calls = 0;
+    await fetchLyricsResponse((url, init) => {
+      calls++;
+      if (calls === 1) {
+        return Promise.resolve(new Response('discard', {
+          status, headers: { location: '/lyrics' },
+        }));
+      }
+      expect(url).toBe('https://genius.com/lyrics');
+      const switched = [301, 302, 303].includes(status);
+      expect(init.method).toBe(switched ? 'GET' : 'POST');
+      expect(init.body).toBe(switched ? undefined : '{}');
+      expect(new Headers(init.headers).get('content-type')).toBe(switched ? null : 'application/json');
+      return Promise.resolve(new Response('lyrics'));
+    }, 'https://genius.com/search', {
+      method: 'POST', body: '{}', headers: { 'content-type': 'application/json' },
+    });
+    expect(calls).toBe(2);
+  });
+}
+
+test('allows three redirect hops, but never follows a fourth', async () => {
+  for (const redirects of [3, 4]) {
+    let calls = 0;
+    const result = fetchLyricsResponse(() => {
+      calls++;
+      return Promise.resolve(calls <= redirects
+        ? new Response(null, { status: 302, headers: { location: '/again' } })
+        : new Response('lyrics'));
+    }, 'https://genius.com/');
+    if (redirects === 3) expect((await result).body).toBe('lyrics');
+    else await expect(result).rejects.toThrow('Too many lyrics redirects');
+    expect(calls).toBe(4);
+  }
+});
+
+test('does not renew the deadline when a redirect arrives after timeout', async () => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const controller = new AbortController();
+  AbortSignal.timeout = () => controller.signal;
+  let calls = 0;
+  try {
+    await expect(fetchLyricsResponse(() => {
+      calls++;
+      controller.abort(new Error('expired deadline'));
+      return Promise.resolve(new Response(null, {
+        status: 302, headers: { location: '/lyrics' },
+      }));
+    }, 'https://genius.com/')).rejects.toThrow('expired deadline');
+  } finally {
+    AbortSignal.timeout = timeout;
+  }
+  expect(calls).toBe(1);
+});
+
+test('Electron adapter exposes redirect events without following them natively', async () => {
+  let aborted = false;
+  let written = '';
+  const request = Object.assign(new EventEmitter(), {
+    abort() { aborted = true; },
+    write(body: string) { written += body; },
+    end() {
+      request.emit('redirect', 307, 'POST', 'https://b-ytmbrowseproxy.zvz.be/browse', {});
+      request.emit('error', new Error('Redirect was cancelled'));
+    },
+  });
+  const result = await electronLyricsFetch((options) => {
+    expect(options.redirect).toBe('manual');
+    expect(options.credentials).toBe('omit');
+    return request as unknown as Electron.ClientRequest;
+  }, 'https://ytmbrowseproxy.zvz.be/browse', { method: 'POST', body: '{}' });
+  expect(result.status).toBe(307);
+  expect(result.headers.get('location')).toBe('https://b-ytmbrowseproxy.zvz.be/browse');
+  expect(aborted).toBe(true);
+  expect(written).toBe('{}');
+});
+
+test('Electron adapter streams the response and aborts a body on the shared deadline', async () => {
+  const controller = new AbortController();
+  const response = Object.assign(new Readable({ read() {} }), {
+    statusCode: 200,
+    headers: { 'set-cookie': 'secret' },
+  });
+  let aborted = false;
+  const request = Object.assign(new EventEmitter(), {
+    abort() {
+      aborted = true;
+      response.destroy(new Error('expired deadline'));
+    },
+    end() { request.emit('response', response); },
+  });
+  const result = await electronLyricsFetch(
+    () => request as unknown as Electron.ClientRequest,
+    'https://genius.com/',
+    { signal: controller.signal },
+  );
+  expect(result.headers.has('set-cookie')).toBe(false);
+  const body = readLyricsBody(result);
+  controller.abort(new Error('expired deadline'));
+  await expect(body).rejects.toThrow('expired deadline');
+  expect(aborted).toBe(true);
 });

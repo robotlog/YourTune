@@ -6,6 +6,7 @@ import { createBackend } from '@/utils';
 
 import { fetchLRCLib } from './lrclib-fetch';
 import {
+  electronLyricsFetch,
   fetchLyricsResponse,
   readLyricsBody,
   type LyricsRequest,
@@ -44,6 +45,9 @@ function formatAsLRC(
 
   return lrc;
 }
+
+const providerRequest = (url: string, init: RequestInit) =>
+  electronLyricsFetch((options) => net.request(options), url, init);
 
 const handlers = {
   // Note: This will only be used for Forbidden headers, e.g. User-Agent, Authority, Cookie, etc.
@@ -124,13 +128,13 @@ const handlers = {
 export const backend = createBackend({
   start(ctx) {
     ctx.ipc.handle('synced-lyrics:lrclib-fetch', (urls: string[]) =>
-      fetchLRCLib((url, init) => net.fetch(url, init), urls),
+      fetchLRCLib(providerRequest, urls),
     );
     ctx.ipc.handle(
       'synced-lyrics:provider-fetch',
       (url: string, init?: LyricsRequest) =>
         fetchLyricsResponse(
-          (input, options) => net.fetch(input, options),
+          providerRequest,
           url,
           init,
         ),

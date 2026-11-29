@@ -191,7 +191,9 @@ export const injectCpuTamerByAnimationFrame = ((__CONTEXT__) => {
       const wFunc = async (handler, wStore) => {
         try {
           const ct = Date.now();
-          if (ct - timeupdateDT() < 800 && ct - wStore.dt < 800) {
+          // pear-desktop: rAF never fires while the document is hidden (minimized window),
+          // so deferring here would stall page timers until it is visible again.
+          if (!document.hidden && ct - timeupdateDT() < 800 && ct - wStore.dt < 800) {
             const cid = wStore.cid;
             inExec.add(cid);
             const t = await eFunc();

@@ -15,10 +15,6 @@ import type { RendererContext } from '@/types/contexts';
 import type { MusicPlayer } from '@/types/music-player';
 
 export let _ytAPI: MusicPlayer | null = null;
-export let netFetch: (
-  url: string,
-  init?: RequestInit,
-) => Promise<[number, string, Record<string, string>]>;
 export let providerFetch: (
   url: string,
   init?: LyricsRequest,
@@ -85,7 +81,6 @@ export const renderer = createRenderer<
 
   async start(ctx: RendererContext<SyncedLyricsPluginConfig>) {
     lrclibFetch = ctx.ipc.invoke.bind(ctx.ipc, 'synced-lyrics:lrclib-fetch');
-    netFetch = ctx.ipc.invoke.bind(ctx.ipc, 'synced-lyrics:fetch');
     providerFetch = ctx.ipc.invoke.bind(
       ctx.ipc,
       'synced-lyrics:provider-fetch',

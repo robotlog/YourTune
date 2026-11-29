@@ -4,11 +4,16 @@ All notable changes to this project will be documented in this file. Dates are d
 
 The history from before YourTune is in [pear-desktop's changelog](https://github.com/pear-devs/pear-desktop/blob/master/changelog.md).
 
-#### Unreleased
+#### v1.5.1
+
+> 30 November 2026
 
 Fixes:
 
-- Synced Lyrics: removed the Musixmatch provider, since Musixmatch retired its anonymous desktop API and every lookup failed. A saved Musixmatch preference falls back to automatic.
+- Performance Improvement: no longer stalls the page timers when the window is minimized, and the plugin is no longer tagged [Beta] ([#61](https://github.com/robotlog/YourTune/pull/61)).
+- Synced Lyrics: lyrics are fetched from the main process, so the "Unsafe attempt to load URL" console warnings are gone. It follows allowlisted redirects, so YTMusic lyrics work ([#62](https://github.com/robotlog/YourTune/pull/62)).
+- Synced Lyrics: removed the Musixmatch provider, since Musixmatch retired its anonymous desktop API and every lookup failed. A saved Musixmatch preference falls back to automatic ([#63](https://github.com/robotlog/YourTune/pull/63)).
+- Greek: fixed the garbled name of the Performance Improvement plugin.
 
 #### v1.5.0
 

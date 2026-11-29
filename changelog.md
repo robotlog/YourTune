@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file. Dates are d
 
 The history from before YourTune is in [pear-desktop's changelog](https://github.com/pear-devs/pear-desktop/blob/master/changelog.md).
 
+#### Unreleased
+
+Fixes:
+
+- Synced Lyrics: removed the Musixmatch provider, since Musixmatch retired its anonymous desktop API and every lookup failed. A saved Musixmatch preference falls back to automatic.
+
 #### v1.5.0
 
 > 20 November 2026

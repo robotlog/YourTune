@@ -4,6 +4,13 @@ import { dialog, net } from 'electron';
 
 import { createBackend } from '@/utils';
 
+import { fetchLRCLib } from './lrclib-fetch';
+import {
+  fetchLyricsResponse,
+  readLyricsBody,
+  type LyricsRequest,
+} from './lyrics-fetch';
+
 import type { LyricResult } from './types';
 
 function formatTime(ms: number): string {
@@ -45,10 +52,35 @@ const handlers = {
     url: string,
     init: RequestInit,
   ): Promise<[number, string, Record<string, string>]> {
-    const res = await net.fetch(url, init);
+    const target = new URL(url);
+    if (
+      target.protocol !== 'https:' ||
+      target.hostname !== 'apic-desktop.musixmatch.com' ||
+      target.username ||
+      target.password ||
+      target.port
+    ) {
+      throw new Error('Disallowed MusixMatch URL');
+    }
+    if (init?.method !== undefined && init.method !== 'GET') {
+      throw new Error('Disallowed MusixMatch method');
+    }
+    const headers = new Headers(init?.headers);
+    for (const name of headers.keys()) {
+      if (name !== 'cookie' && name !== 'authority') {
+        throw new Error('Disallowed MusixMatch header');
+      }
+    }
+    const res = await net.fetch(url, {
+      method: 'GET',
+      headers,
+      credentials: 'omit',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+    });
     return [
       res.status,
-      await res.text(),
+      await readLyricsBody(res),
       Object.fromEntries(res.headers.entries()),
     ];
   },
@@ -91,6 +123,18 @@ const handlers = {
 
 export const backend = createBackend({
   start(ctx) {
+    ctx.ipc.handle('synced-lyrics:lrclib-fetch', (urls: string[]) =>
+      fetchLRCLib((url, init) => net.fetch(url, init), urls),
+    );
+    ctx.ipc.handle(
+      'synced-lyrics:provider-fetch',
+      (url: string, init?: LyricsRequest) =>
+        fetchLyricsResponse(
+          (input, options) => net.fetch(input, options),
+          url,
+          init,
+        ),
+    );
     ctx.ipc.handle('synced-lyrics:fetch', (url: string, init: RequestInit) =>
       handlers.fetch(url, init),
     );
@@ -116,6 +160,8 @@ export const backend = createBackend({
     );
   },
   stop(ctx) {
+    ctx.ipc.removeHandler('synced-lyrics:lrclib-fetch');
+    ctx.ipc.removeHandler('synced-lyrics:provider-fetch');
     ctx.ipc.removeHandler('synced-lyrics:fetch');
     ctx.ipc.removeHandler('synced-lyrics:save');
   },

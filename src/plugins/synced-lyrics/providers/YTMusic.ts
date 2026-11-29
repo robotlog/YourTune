@@ -1,3 +1,5 @@
+import { providerFetch } from '../renderer';
+
 import type { LyricProvider, LyricResult, SearchSongInfo } from '../types';
 import type { MusicPlayerAppElement } from '@/types/music-player-app-element';
 
@@ -122,14 +124,14 @@ export class YTMusic implements LyricProvider {
   }
 
   private fetchBrowse(browseId: string) {
-    return fetch(this.PROXIED_ENDPOINT + 'browse?prettyPrint=false', {
+    return providerFetch(this.PROXIED_ENDPOINT + 'browse?prettyPrint=false', {
       headers,
       method: 'POST',
       body: JSON.stringify({
         browseId,
         context: { client },
       }),
-    }).then((res) => res.json()) as Promise<BrowseData>;
+    }).then((res) => JSON.parse(res.body) as BrowseData);
   }
 }
 

@@ -8,6 +8,7 @@ import { config, setConfig, setCurrentTime } from './renderer';
 import { currentLyrics, fetchLyrics } from './store';
 import { romanize, selectors, tabStates } from './utils';
 
+import type { LyricsRequest, LyricsResponse } from '../lyrics-fetch';
 import type { SyncedLyricsPluginConfig } from '../types';
 import type { SongInfo } from '@/providers/song-info';
 import type { RendererContext } from '@/types/contexts';
@@ -18,6 +19,11 @@ export let netFetch: (
   url: string,
   init?: RequestInit,
 ) => Promise<[number, string, Record<string, string>]>;
+export let providerFetch: (
+  url: string,
+  init?: LyricsRequest,
+) => Promise<LyricsResponse>;
+export let lrclibFetch: (urls: string[]) => Promise<LyricsResponse>;
 
 export const renderer = createRenderer<
   {
@@ -78,7 +84,12 @@ export const renderer = createRenderer<
   },
 
   async start(ctx: RendererContext<SyncedLyricsPluginConfig>) {
+    lrclibFetch = ctx.ipc.invoke.bind(ctx.ipc, 'synced-lyrics:lrclib-fetch');
     netFetch = ctx.ipc.invoke.bind(ctx.ipc, 'synced-lyrics:fetch');
+    providerFetch = ctx.ipc.invoke.bind(
+      ctx.ipc,
+      'synced-lyrics:provider-fetch',
+    );
 
     setConfig(await ctx.getConfig());
 

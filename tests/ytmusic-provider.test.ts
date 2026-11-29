@@ -1,6 +1,39 @@
+import { register } from 'node:module';
+
 import { expect, test } from '@playwright/test';
 
-import { YTMusic } from '../src/plugins/synced-lyrics/providers/YTMusic';
+import { fetchLyricsResponse } from '../src/plugins/synced-lyrics/lyrics-fetch';
+
+import type { LyricsRequest } from '../src/plugins/synced-lyrics/lyrics-fetch';
+
+register(
+  'data:text/javascript,' +
+    encodeURIComponent(`
+export async function resolve(specifier, context, next) {
+  if (specifier.endsWith('/renderer') || specifier.endsWith('/renderer/index.ts')) {
+    return {
+      url: 'data:text/javascript,export const lrclibFetch = (...args) => globalThis.__lrclibFetch(...args); export const providerFetch = (...args) => globalThis.__lyricsProviderFetch(...args);',
+      shortCircuit: true,
+    };
+  }
+  return next(specifier, context);
+}`),
+);
+const { YTMusic } =
+  await import('../src/plugins/synced-lyrics/providers/YTMusic');
+(
+  globalThis as {
+    __lyricsProviderFetch?: (
+      url: string,
+      init?: LyricsRequest,
+    ) => ReturnType<typeof fetchLyricsResponse>;
+  }
+).__lyricsProviderFetch = (url, init) =>
+  fetchLyricsResponse(
+    (input, options) => globalThis.fetch(input, options),
+    url,
+    init,
+  );
 
 test('localized no-lyrics messages are not lyrics; real lyrics remain (#53)', async () => {
   const previousDocument = globalThis.document;
@@ -37,8 +70,15 @@ test('localized no-lyrics messages are not lyrics; real lyrics remain (#53)', as
   globalThis.document = {
     querySelector: () => ({ networkManager: { fetch: async () => next } }),
   } as unknown as Document;
-  globalThis.fetch = async () =>
-    ({ json: async () => ({ contents }) }) as Response;
+  globalThis.fetch = async (url, init) => {
+    expect(url).toBe('https://ytmbrowseproxy.zvz.be/browse?prettyPrint=false');
+    expect(init?.method).toBe('POST');
+    expect(init?.credentials).toBe('omit');
+    expect(JSON.parse(init?.body as string)).toMatchObject({
+      browseId: 'lyrics',
+    });
+    return new Response(JSON.stringify({ contents }));
+  };
 
   try {
     const provider = new YTMusic();

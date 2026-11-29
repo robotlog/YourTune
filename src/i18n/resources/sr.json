@@ -677,7 +677,7 @@
     },
     "performance-improvement": {
       "description": "Poboljšaj performanse omogućavanjem eksperimentalnih skripti",
-      "name": "Poboljšaj performanse [Beta]"
+      "name": "Poboljšaj performanse"
     },
     "picture-in-picture": {
       "description": "Dozvoljava aplikaciji da se prebaci u režim slike-u-slici",

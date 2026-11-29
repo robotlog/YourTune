@@ -689,7 +689,7 @@
     },
     "performance-improvement": {
       "description": "Migliora le prestazioni abilitando gli script sperimentali",
-      "name": "Miglioramento prestazioni [Beta]"
+      "name": "Miglioramento prestazioni"
     },
     "picture-in-picture": {
       "description": "Consente di far passare l'app alla modalità Picture-in-Picture",

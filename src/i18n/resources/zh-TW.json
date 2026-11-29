@@ -696,7 +696,7 @@
     },
     "performance-improvement": {
       "description": "使用實驗性的腳本以優化效能",
-      "name": "效能優化 [Beta]"
+      "name": "效能優化"
     },
     "picture-in-picture": {
       "description": "允許應用程式切換至子母畫面模式",

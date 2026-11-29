@@ -689,7 +689,7 @@
     },
     "performance-improvement": {
       "description": "Zlepšit výkon povolením experimentálních skriptů",
-      "name": "Zlepšení výkonu [Beta]"
+      "name": "Zlepšení výkonu"
     },
     "picture-in-picture": {
       "description": "Povoluje switch aplikaci do režimu obrázek v obrázku",

@@ -779,7 +779,7 @@
     },
     "performance-improvement": {
       "description": "Improve performance by enabling experimental scripts",
-      "name": "Performance improvement [Beta]"
+      "name": "Performance improvement"
     },
     "picture-in-picture": {
       "description": "Allows to switch the app to picture-in-picture mode",

@@ -701,7 +701,7 @@
     },
     "performance-improvement": {
       "description": "Deneysel komut dosyalarını etkinleştirerek performansı artırın",
-      "name": "Performans iyileştirmesi [Beta]"
+      "name": "Performans iyileştirmesi"
     },
     "picture-in-picture": {
       "description": "Uygulamayı resim-içinde-resim moduna geçirmeye izin verir",

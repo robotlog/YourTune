@@ -696,7 +696,7 @@
     },
     "performance-improvement": {
       "description": "実験的スクリプトを有効にすることによってパフォーマンス改善します",
-      "name": "パフォーマンス改善 [ベータ]"
+      "name": "パフォーマンス改善"
     },
     "picture-in-picture": {
       "description": "アプリでピクチャ・イン・ピクチャを切り替えられるようになります",

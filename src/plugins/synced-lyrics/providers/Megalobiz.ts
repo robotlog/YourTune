@@ -1,6 +1,7 @@
 import { jaroWinkler } from '@skyra/jaro-winkler';
 
 import { LRC } from '../parsers/lrc';
+import { providerFetch } from '../renderer';
 
 import type { LyricProvider, LyricResult, SearchSongInfo } from '../types';
 
@@ -25,14 +26,12 @@ export class Megalobiz implements LyricProvider {
       qry: `${artist} ${title}`,
     });
 
-    const response = await fetch(`${this.baseUrl}/search/all?${query}`, {
-      signal: AbortSignal.timeout(5_000),
-    });
+    const response = await providerFetch(`${this.baseUrl}/search/all?${query}`);
     if (!response.ok) {
-      throw new Error(`bad HTTPStatus(${response.statusText})`);
+      throw new Error(`bad HTTPStatus(${response.status})`);
     }
 
-    const data = await response.text();
+    const data = response.body;
     const searchDoc = this.domParser.parseFromString(data, 'text/html');
 
     // prettier-ignore
@@ -87,7 +86,7 @@ export class Megalobiz implements LyricProvider {
       return null;
     }
 
-    const html = await fetch(`${this.baseUrl}${closestResult.href}`).then((r) => r.text());
+    const html = await providerFetch(`${this.baseUrl}${closestResult.href}`).then((r) => r.body);
     const lyricsDoc = this.domParser.parseFromString(html, 'text/html');
     const raw = lyricsDoc.querySelector('span[id^="lrc_"][id$="_lyrics"]')?.textContent;
     if (!raw) throw new Error('Failed to extract lyrics from page.');

@@ -2,6 +2,8 @@ import { register } from 'node:module';
 
 import { expect, test } from '@playwright/test';
 
+import { fetchLRCLib } from '../src/plugins/synced-lyrics/lrclib-fetch';
+
 import type { LRCLib as LRCLibClass } from '../src/plugins/synced-lyrics/providers/LRCLib';
 import type { SearchSongInfo } from '../src/plugins/synced-lyrics/types';
 
@@ -17,6 +19,12 @@ export async function resolve(specifier, context, next) {
       shortCircuit: true,
     };
   }
+  if (specifier.endsWith('/renderer') || specifier.endsWith('/renderer/index.ts')) {
+    return {
+      url: 'data:text/javascript,export const lrclibFetch = (...args) => globalThis.__lrclibFetch(...args); export const providerFetch = (...args) => globalThis.__lyricsProviderFetch(...args);',
+      shortCircuit: true,
+    };
+  }
   return next(specifier, context);
 }`),
 );
@@ -24,6 +32,12 @@ const { LRCLib } =
   (await import('../src/plugins/synced-lyrics/providers/LRCLib')) as {
     LRCLib: typeof LRCLibClass;
   };
+(
+  globalThis as {
+    __lrclibFetch?: (urls: string[]) => ReturnType<typeof fetchLRCLib>;
+  }
+).__lrclibFetch = (urls) =>
+  fetchLRCLib((url, init) => globalThis.fetch(url, init), urls);
 
 type Call = {
   url: string;
@@ -71,7 +85,7 @@ const install = (replies: Reply[]) => {
   globalThis.fetch = ((url: string, init?: RequestInit) => {
     calls.push({
       url,
-      headers: { ...(init?.headers as object) },
+      headers: Object.fromEntries(new Headers(init?.headers)),
       signal: init?.signal,
     });
     const next = replies.shift();
@@ -110,7 +124,7 @@ test('successful lookup is a single request and keeps the song selection', async
   expect(calls).toHaveLength(1);
   expect(calls[0].url).toContain('artist_name=Artist');
   expect(calls[0].url).toContain('track_name=Song');
-  expect(calls[0].headers['Lrclib-Client']).toContain('YourTune');
+  expect(calls[0].headers['lrclib-client']).toContain('YourTune');
   expect(delays).toEqual([]);
   expect(result?.title).toBe('Song');
   expect(result?.lyrics).toBe('plain');
@@ -306,9 +320,13 @@ test('an attempt that times out is retried', async () => {
 });
 
 test('a body read that fails is retried', async () => {
-  const broken = Object.assign(json([]), {
-    text: () => Promise.reject(new TypeError('terminated')),
-  });
+  const broken = new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.error(new TypeError('terminated'));
+      },
+    }),
+  );
   install([broken, json([item()])]);
 
   expect((await search())?.title).toBe('Song');

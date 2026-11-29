@@ -639,7 +639,7 @@
     },
     "performance-improvement": {
       "description": "Paranna suorituskykyä käyttämällä kokeellisia skriptejä",
-      "name": "Suorituskykyparannus [Beta]"
+      "name": "Suorituskykyparannus"
     },
     "picture-in-picture": {
       "description": "Sallii sovelluksen vaihtamisen \"kuva kuvassa\" tilaan",

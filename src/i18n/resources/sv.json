@@ -696,7 +696,7 @@
     },
     "performance-improvement": {
       "description": "Förbättra prestanda genom att aktivera experimentella skript",
-      "name": "Prestandaförbättringar [Beta]"
+      "name": "Prestandaförbättringar"
     },
     "picture-in-picture": {
       "description": "Gör det möjligt att växla appen till bild-i-bild-läge",

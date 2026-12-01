@@ -183,7 +183,7 @@ overrides:
   tinypool@<2.1.2: 2.1.2
   compression@<1.8.2: 1.8.2
   uuid@>=13 <13.0.1: 13.0.1
-  minimatch@>=7 <11.0.1: 11.0.1
+  minimatch@>=7 <11.0.7: ^11.0.7
   mdui@2.1.4>@mdui/shared: 1.0.8
 
 patchedDependencies:
@@ -3140,10 +3140,6 @@ packages:
     resolution: {integrity: sha512-z0yWI+4FDrrweS8Zmt4Ej5HdJmky15+L2e6Wgn3+iK5fWzb6T3fhNFq2+MeTRb064c6Wr4N/wv0DzQTjNzHNGQ==}
     engines: {node: '>=10'}
 
-  minimatch@11.0.1:
-    resolution: {integrity: sha512-t+Vn6DX4wPCxS23y03C0uhF7S1jpi1GfqPrnlEipCJaA2ykiNbMkVlDutZtmvLfRcUN6R8AYVlzTsQrT4RZoLQ==}
-    engines: {node: 18 || 20 || >=22}
-
   minimatch@11.0.9:
     resolution: {integrity: sha512-KCFkfyjqerNlSstjlhIGNXIKZGA/6O4V4RlhZ+Dsr621SPPw0mzlypE9D9ZOoPiVefHID+j7/XuMMlqfD/F60Q==}
     engines: {node: 20 || >=22}
@@ -4376,7 +4372,7 @@ snapshots:
   '@electron/asar@4.3.2':
     dependencies:
       glob: 14.0.6
-      minimatch: 11.0.1
+      minimatch: 11.0.9
 
   '@electron/fuses@1.8.0':
     dependencies:
@@ -5324,7 +5320,7 @@ snapshots:
       js-yaml: 4.3.2
       json5: 2.2.3
       lazy-val: 1.0.5
-      minimatch: 11.0.1
+      minimatch: 11.0.9
       pkijs: 3.4.3
       plist: 3.1.0
       proper-lockfile: 4.1.2
@@ -6769,11 +6765,6 @@ snapshots:
   mimic-response@1.0.1: {}
 
   mimic-response@3.1.0: {}
-
-  minimatch@11.0.1:
-    dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.0
-      brace-expansion: 5.0.13
 
   minimatch@11.0.9:
     dependencies:

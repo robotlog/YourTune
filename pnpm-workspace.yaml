@@ -18,7 +18,7 @@ overrides:
   'tinypool@<2.1.2': 2.1.2
   'compression@<1.8.2': 1.8.2
   'uuid@>=13 <13.0.1': 13.0.1
-  'minimatch@>=7 <11.0.1': 11.0.1
+  'minimatch@>=7 <11.0.7': ^11.0.7
   'mdui@2.1.4>@mdui/shared': 1.0.8
 patchedDependencies:
   fflate@0.8.3: patches/fflate@0.8.3.patch

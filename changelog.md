@@ -12,6 +12,7 @@ Features:
 
 Fixes:
 
+- Synced Lyrics: limit cached songs while preserving the current song and in-flight searches.
 - Video Toggle: guard against missing video metadata and use the current player videoMode property.
 - Window: cleanly exit fullscreen before hiding on macOS close ([#4810](https://github.com/pear-devs/pear-desktop/pull/4810)).
 - Updated dependencies with known vulnerabilities (Dependabot).

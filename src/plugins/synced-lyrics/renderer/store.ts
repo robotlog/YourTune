@@ -3,6 +3,7 @@ import { createStore } from 'solid-js/store';
 
 import { getSongInfo } from '@/providers/song-info-front';
 
+import { pruneCache } from './prune-cache';
 import { reactiveOwner } from './reactive-root';
 
 import {
@@ -54,6 +55,7 @@ interface SearchCache {
 }
 
 // TODO: Maybe use localStorage for the cache.
+const MAX_CACHED_SONGS = 50;
 const searchCache = new Map<VideoId, SearchCache>();
 export const fetchLyrics = (info: SongInfo) => {
   if (searchCache.has(info.videoId)) {
@@ -65,10 +67,11 @@ export const fetchLyrics = (info: SongInfo) => {
           // weird bug with solid-js
           return JSON.parse(JSON.stringify(cache.data)) as typeof cache.data;
         });
+        // Only the current song polls, so a pruned old song is never re-searched.
+        setTimeout(() => {
+          if (getSongInfo().videoId === info.videoId) fetchLyrics(info);
+        });
       }
-      setTimeout(() => {
-        fetchLyrics(info);
-      });
       return;
     }
 
@@ -88,6 +91,7 @@ export const fetchLyrics = (info: SongInfo) => {
   };
 
   searchCache.set(info.videoId, cache);
+  pruneCache(searchCache, MAX_CACHED_SONGS, getSongInfo().videoId);
   if (getSongInfo().videoId === info.videoId) {
     setLyricsStore('lyrics', () => {
       // weird bug with solid-js
@@ -147,6 +151,7 @@ export const fetchLyrics = (info: SongInfo) => {
   Promise.allSettled(tasks).then(() => {
     cache.state = 'done';
     searchCache.set(info.videoId, cache);
+    pruneCache(searchCache, MAX_CACHED_SONGS, getSongInfo().videoId);
   });
 };
 

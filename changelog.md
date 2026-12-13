@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file. Dates are d
 
 The history from before YourTune is in [pear-desktop's changelog](https://github.com/pear-devs/pear-desktop/blob/master/changelog.md).
 
+#### Unreleased
+
+Fixes:
+
+- Synced Lyrics: the lyrics search cache keeps at most 50 songs, never dropping the current song or a search still in flight ([#68](https://github.com/robotlog/YourTune/pull/68)).
+
 #### v1.5.1
 
 > 30 November 2026

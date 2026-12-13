@@ -8,7 +8,7 @@ allowBuilds:
   utf-8-validate: true
 overrides:
   vite: 8.3.8
-  node-gyp: 13.1.0
+  node-gyp: ^13.2.0
   xml2js: 0.6.2
   node-fetch: 3.3.2
   '@electron/universal': 3.0.4
@@ -18,8 +18,8 @@ overrides:
   'tinypool@<2.1.2': 2.1.2
   'compression@<1.8.2': 1.8.2
   'uuid@>=13 <13.0.1': 13.0.1
-  'minimatch@>=7 <11.0.7': ^11.0.7
-  'tar@>=7.5.22 <8': 7.5.21
+  'minimatch@>=7 <11.0.10': ^11.0.10
+  'tar@<8.0.2': ^8.0.2
   'mdui@2.1.4>@mdui/shared': 1.0.8
 patchedDependencies:
   fflate@0.8.3: patches/fflate@0.8.3.patch

@@ -14,6 +14,8 @@ YourTune is a continuation of [pear-desktop](https://github.com/pear-devs/pear-d
 Upstream development has slowed down and a lot of fixes are sitting in open pull requests there, so this repo picks them up and keeps shipping releases.
 The full history is kept, every commit still belongs to its original author.
 
+Privacy: see the [privacy statement](PRIVACY.md).
+
 If you used [pear-desktop](https://github.com/pear-devs/pear-desktop) before, your settings and plugin data are copied over the first time you start YourTune. The old app's data is left as it is.
 
 ![YourTune playing a song with the album color theme, ambient mode and player waves](web/screenshot.png "Screenshot")

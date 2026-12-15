@@ -71,6 +71,12 @@ Translations live in [`src/i18n/resources`](src/i18n/resources). Pull requests a
 
 Download the latest version from the [releases page](https://github.com/robotlog/YourTune/releases/latest), or build it yourself (see [Build](#build)).
 
+On Windows you can also install it with [winget](https://learn.microsoft.com/windows/package-manager/winget/):
+
+```powershell
+winget install robotlog.YourTune
+```
+
 GNOME Shell users can add the panel mini player from [extensions.gnome.org](https://extensions.gnome.org/extension/11617/yourtune-mini-player/) (see [extras/gnome-extension](extras/gnome-extension/README.md)).
 
 ## Themes

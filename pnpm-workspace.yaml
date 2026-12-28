@@ -20,6 +20,7 @@ overrides:
   'uuid@>=13 <13.0.1': 13.0.1
   'minimatch@>=7 <11.0.10': ^11.0.10
   'tar@<8.0.2': ^8.0.2
+  'semver@>=7 <7.8.6': ^7.8.6
   'mdui@2.1.4>@mdui/shared': 1.0.8
 patchedDependencies:
   fflate@0.8.3: patches/fflate@0.8.3.patch

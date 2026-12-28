@@ -6,6 +6,7 @@ on:
   pull_request:
   push:
     branches: [ master ]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -32,6 +33,9 @@ jobs:
         with:
           node-version: "24.x"
           cache: 'pnpm'
+
+      - name: Audit workflow tests
+        run: node --test .github/scripts/audit-fix.test.mjs
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

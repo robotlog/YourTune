@@ -15,3 +15,7 @@ node_modules
 .vite-inspect
 
 .DS_Store
+
+# graphify: only graph.json is tracked, the rest is rebuilt locally
+graphify-out/*
+!graphify-out/graph.json

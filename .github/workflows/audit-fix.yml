@@ -69,6 +69,7 @@ jobs:
       checks: read
       contents: write
       pull-requests: write
+      statuses: write
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -156,6 +157,12 @@ jobs:
           checked=$(gh run view "$run" --json headSha,jobs \
             --jq 'select(any(.jobs[]; .name == "Check" and .conclusion == "success")) | .headSha')
           if [[ "$checked" != "$SHA" ]]; then echo "Check did not pass for $SHA" >&2; exit 1; fi
+          # GitHub does not count checks of a workflow_dispatch run for the pull request,
+          # so the result verified above is repeated as a commit status.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            --raw-field state=success --raw-field context=Check \
+            --raw-field "target_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" \
+            --raw-field "description=Passed in dispatched CI run $run" --jq .url
 
       - name: Squash merge the checked commit
         if: steps.propose.outputs.sha != '' && steps.validate.outputs.major == 'false'
@@ -163,4 +170,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ steps.propose.outputs.pr }}
           SHA: ${{ steps.propose.outputs.sha }}
-        run: gh pr merge "$PR" --squash --match-head-commit "$SHA" --subject "$TITLE"
+        run: |
+          # GitHub needs a moment to count the new status; gh refuses to merge until then.
+          for _ in {1..12}; do
+            state=$(gh pr view "$PR" --json mergeStateStatus --jq .mergeStateStatus)
+            if [[ "$state" != BLOCKED && "$state" != UNKNOWN ]]; then
+              gh pr merge "$PR" --squash --match-head-commit "$SHA" --subject "$TITLE"
+              exit
+            fi
+            sleep 5
+          done
+          echo "::error::$PR is still $state after a minute; not merged" >&2
+          exit 1

@@ -1,0 +1,166 @@
+name: Fix dependency advisories
+
+on:
+  # GitHub disables schedules in public repos after 60 days without activity.
+  schedule:
+    - cron: '27 4 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: audit-fix
+
+jobs:
+  fix:
+    if: github.ref == 'refs/heads/master'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      - name: Setup NodeJS
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "24.x"
+          package-manager-cache: false
+
+      - name: Resolve fixes without installing dependencies
+        id: fix
+        run: |
+          node .github/scripts/audit-fix.mjs fix
+          changed=$(git diff --name-only -- pnpm-workspace.yaml pnpm-lock.yaml)
+          if [[ -n "$changed" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload dependency files
+        if: steps.fix.outputs.changed == 'true'
+        id: upload
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: audit-fix
+          path: |
+            pnpm-workspace.yaml
+            pnpm-lock.yaml
+          if-no-files-found: error
+          retention-days: 1
+
+  propose:
+    needs: fix
+    if: needs.fix.outputs.artifact != ''
+    permissions:
+      actions: write
+      checks: read
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BRANCH: deps/audit-fix
+      TITLE: 'build(deps): fix audit alerts'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      - name: Setup NodeJS
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "24.x"
+          package-manager-cache: false
+
+      - name: Validate dependency files
+        id: validate
+        env:
+          ARTIFACT: ${{ needs.fix.outputs.artifact }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$ARTIFACT" =~ ^[0-9]+$ ]]
+          dir=$(mktemp -d)
+          (
+            ulimit -f 2048
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > "$dir/fix.zip"
+            for file in pnpm-workspace.yaml pnpm-lock.yaml; do
+              unzip -p "$dir/fix.zip" "$file" > "$dir/$file"
+              test -s "$dir/$file"
+            done
+          )
+          major=$(node .github/scripts/audit-fix.mjs validate "$dir" "$RUNNER_TEMP/audit-pr.txt")
+          echo "major=$major" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the audit pull request
+        id: propose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAJOR: ${{ steps.validate.outputs.major }}
+        run: |
+          bot='41898282+github-actions[bot]@users.noreply.github.com'
+          files=(pnpm-workspace.yaml pnpm-lock.yaml)
+          git add -- "${files[@]}"
+          changed=$(git diff --cached --name-only)
+          if [[ -z "$changed" ]]; then exit 0; fi
+          # Filtered by the server, so fork pull requests with the same branch name cannot hide this one.
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=master&head=${GITHUB_REPOSITORY_OWNER}:$BRANCH" \
+            --jq '.[0].number // empty')
+          remote=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+          if [[ -n "$remote" ]]; then
+            git fetch --no-tags origin "$remote"
+            # An unchanged jump stays as it is. A safe fix is checked and merged again.
+            if [[ -n "$pr" && "$MAJOR" == true ]] && git diff --cached --quiet "$remote" -- "${files[@]}"; then exit 0; fi
+            if [[ "$(git log -1 --format=%ae "$remote")" != "$bot" ]]; then
+              echo "::error::$BRANCH has a commit that is not from the bot; move it away or delete the branch" >&2
+              exit 1
+            fi
+          fi
+          git -c user.name='github-actions[bot]' -c user.email="$bot" commit -m "$TITLE"
+          sha=$(git rev-parse HEAD)
+          # A safe fix replaces an open jump's pull request for the day.
+          git push --force-with-lease="refs/heads/$BRANCH:$remote" origin "$sha:refs/heads/$BRANCH"
+          if [[ -z "$pr" ]]; then
+            pr=$(gh pr create --base master --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/audit-pr.txt")
+          else
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/pulls/$pr" --raw-field "title=$TITLE" \
+              --field "body=@$RUNNER_TEMP/audit-pr.txt" --jq .html_url
+          fi
+          printf 'pr=%s\nsha=%s\n' "$pr" "$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Run Check on the pull request commit
+        if: steps.propose.outputs.sha != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.propose.outputs.sha }}
+        run: |
+          gh workflow run ci.yml --ref "$BRANCH"
+          for _ in {1..12}; do
+            run=$(gh run list --workflow ci.yml --branch "$BRANCH" --commit "$SHA" \
+              --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            if [[ -n "$run" ]]; then break; fi
+            sleep 5
+          done
+          if [[ -z "$run" ]]; then echo "dispatched CI run not found for $SHA" >&2; exit 1; fi
+          gh run watch "$run" --exit-status --interval 10
+          checked=$(gh run view "$run" --json headSha,jobs \
+            --jq 'select(any(.jobs[]; .name == "Check" and .conclusion == "success")) | .headSha')
+          if [[ "$checked" != "$SHA" ]]; then echo "Check did not pass for $SHA" >&2; exit 1; fi
+
+      - name: Squash merge the checked commit
+        if: steps.propose.outputs.sha != '' && steps.validate.outputs.major == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.propose.outputs.pr }}
+          SHA: ${{ steps.propose.outputs.sha }}
+        run: gh pr merge "$PR" --squash --match-head-commit "$SHA" --subject "$TITLE"

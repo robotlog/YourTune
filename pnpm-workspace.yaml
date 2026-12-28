@@ -22,6 +22,7 @@ overrides:
   'tar@<8.0.2': ^8.0.2
   'semver@>=7 <7.8.6': ^7.8.6
   'mdui@2.1.4>@mdui/shared': 1.0.8
+  parse5@>=7.0.0 <8.1.1: ^8.1.1
 patchedDependencies:
   fflate@0.8.3: patches/fflate@0.8.3.patch
   vudio@2.1.1: patches/vudio@2.1.1.patch

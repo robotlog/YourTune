@@ -18,11 +18,13 @@ overrides:
   'tinypool@<2.1.2': 2.1.2
   'compression@<1.8.2': 1.8.2
   'uuid@>=13 <13.0.1': 13.0.1
-  'minimatch@>=7 <11.0.10': ^11.0.10
-  'tar@<8.0.2': ^8.0.2
+  'minimatch@>=7 <11.0.10': ^11.0.25
+  'tar@<8.0.2': ^8.2.1
   'semver@>=7 <7.8.6': ^7.8.6
   'mdui@2.1.4>@mdui/shared': 1.0.8
   parse5@>=7.0.0 <8.1.1: ^8.1.1
+  minimatch@>=11.0.0 <11.0.25: ^11.0.25
+  tar@<=8.2.0: ^8.2.1
 patchedDependencies:
   fflate@0.8.3: patches/fflate@0.8.3.patch
   vudio@2.1.1: patches/vudio@2.1.1.patch

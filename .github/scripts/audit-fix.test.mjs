@@ -133,6 +133,9 @@ test('a merged release age exclusion still defers its package', () => {
   const merged = candidate('vite@<8.3.9: ^8.3.9', safe).replace('- vite@8.3.8', '- vite@8.3.8 || 8.3.9')
   const viteLock = lock.replace('  hono@4.13.19:\n', '  vite@8.3.8:\n    resolution: {integrity: sha512-YQ==}\n  hono@4.13.19:\n')
   assert.equal(select(workspace, merged, viteLock), candidate(safe))
+  const unpinned = workspace.replace('  vite: 8.3.8\n', '')
+  const young = merged.replace('  vite: 8.3.8\n', '')
+  assert.equal(select(unpinned, young, viteLock), candidate(safe).replace('  vite: 8.3.8\n', ''))
 })
 
 const ajvLock = ['6.15.0', '8.18.0', '8.20.0'].reduce((text, v) =>
@@ -150,6 +153,116 @@ test('validate keeps an override that moves one installed major of several manua
 
 test('rejects an override that changes no package version', () => {
   assert.throws(() => validateChange(lock, candidate(safe)), /override changes no package version: hono@<4\.13\.28/)
+})
+
+const auditRows = [
+  "'minimatch@>=7 <11.0.10': ^11.0.10",
+  '"tar@<8.0.2": "^8.0.2"',
+  "'minimatch@<7': ^5.1.9",
+]
+const auditFixes = ["'minimatch@>=11.0.0 <11.0.25': ^11.0.25", "'tar@<=8.2.0': ^8.2.1"]
+const raisedRows = [auditRows[0].replace('^11.0.10', '^11.0.25'), auditRows[1].replace('^8.0.2', '^8.2.1'), auditRows[2]]
+const auditLock = lock.replace('snapshots:', `  minimatch@11.0.13:
+  minimatch@5.1.9:
+  tar@8.1.8:
+  tar@8.2.3:
+snapshots:`)
+const fixedLock = auditLock.replace('minimatch@11.0.13', 'minimatch@11.0.31').replace('  tar@8.1.8:\n', '')
+
+test('raises the older same-track minimatch and tar overrides that hide audit fixes', () => {
+  assert.equal(select(candidate(...auditRows), candidate(...auditRows, ...auditFixes), auditLock),
+    candidate(...raisedRows, ...auditFixes))
+})
+
+test('validates raised overrides without a jump, even when tar converges on an installed version', () => {
+  const before = [candidate(...auditRows), auditLock]
+  assert.equal(validate(before, [candidate(...raisedRows, ...auditFixes), fixedLock]).jump, false)
+  assert.throws(() => validate(before, [candidate(...raisedRows, ...auditFixes), auditLock]), /override changes no package version/)
+  assert.throws(() => validate(before, [candidate(...raisedRows), fixedLock.replace('  tar@8.2.3:\n', '')]),
+    /override changes no package version: tar/)
+  assert.equal(validate(before, [candidate(...raisedRows), fixedLock.replace('minimatch@11.0.31', 'minimatch@11.0.20')]).jump, true)
+})
+
+test('raises a legacy override through consecutive advisories in either input order', () => {
+  const legacy = 'p@<2: 2.0.0'
+  const before = candidate(legacy)
+  const twoVersions = lock.replace('snapshots:', '  p@2.0.0:\n  p@2.0.1:\nsnapshots:')
+  const fixed = twoVersions.replace('  p@2.0.0:\n  p@2.0.1:\n', '  p@2.0.2:\n')
+  const fixes = ['p@<2.0.1: ^2.0.1', "'p@>=2.0.1 <2.0.2': ^2.0.2"]
+  for (const rows of [fixes, [...fixes].reverse()]) {
+    const after = select(before, candidate(legacy, ...rows), twoVersions)
+    assert.equal(after, candidate('p@<2: 2.0.2', ...rows))
+    assert.equal(validate([before, twoVersions], [after, fixed]).jump, false)
+  }
+})
+
+test('accepts a same-key edit with the original selector evidence but no raised-target evidence', () => {
+  const installed = lock.replace('snapshots:', '  p@2.0.1:\nsnapshots:')
+  assert.equal(validate([candidate('p@<2.0.2: 2.0.0'), installed],
+    [candidate('p@<2.0.2: 2.0.2'), installed.replace('p@2.0.1', 'p@2.0.2')]).jump, false)
+})
+
+test('keeps raised overrides across tracks, lowered overrides and unknown old values manual', () => {
+  const before = candidate("'hono@<4.13.10': ^4.13.19")
+  const multi = lock.replace('  hono@4.13.19:\n', '  hono@5.0.1:\n  hono@4.13.19:\n')
+  const raised = multi.replaceAll('4.13.19', '5.0.2')
+  assert.equal(validate([before, multi], [before.replace('^4.13.19', '^5.0.2'), raised]).jump, true)
+  const matching = candidate('hono@<4.13.28: ^4.13.19')
+  const lowered = matching.replace('^4.13.19', '^4.13.18')
+  assert.equal(validate([matching, lock], [lowered, lock.replaceAll('4.13.19', '4.13.18')]).jump, true)
+  const unknown = matching.replace('^4.13.19', '">=4.13.19"')
+  assert.equal(validate([unknown, lock], [matching.replace('^4.13.19', '^4.13.28'), lock.replaceAll('4.13.19', '4.13.28')]).jump, true)
+})
+
+test('keeps bare and parent-scoped pins on a multi-track lock manual', () => {
+  const multi = lock.replace('  hono@4.13.19:\n', '  hono@3.0.0:\n  hono@4.13.19:\n')
+  for (const key of ['hono', 'a>hono', 'a>hono@<4.13.28']) {
+    const before = candidate(`${key}: 4.13.19`)
+    assert.equal(validate([before, multi], [before.replace(`${key}: 4.13.19`, `${key}: 4.13.28`),
+      multi.replaceAll('4.13.19', '4.13.28')]).jump, true)
+  }
+})
+
+test('an operator change does not qualify for the non-jump exception', () => {
+  const before = candidate('hono@<4.13.10: ^4.13.19')
+  for (const value of ['~4.13.28', '4.13.28']) {
+    assert.equal(validate([before, lock], [before.replace('^4.13.19', value), lock.replaceAll('4.13.19', '4.13.28')]).jump, true)
+  }
+})
+
+test('raises only active overrides with a covered installed version and preserves their operator', () => {
+  const inactive = 'hono@<4: 4.13.18'
+  const active = 'hono@<4.13.10: ~4.13.18'
+  const other = 'sample@<0.2.2: ^0.2.2'
+  const before = candidate(inactive, active)
+  const after = select(before, candidate(inactive, active, safe, other), lock)
+  assert.equal(after, candidate(inactive, 'hono@<4.13.10: ~4.13.28', safe, other))
+  assert.equal(validate([before, lock], [after, lock.replaceAll('4.13.19', '4.13.28').replaceAll('0.2.1', '0.2.2')]).jump, false)
+  const unknown = 'hono@~4.14.0: ^4.14.1'
+  assert.equal(select(candidate(active), candidate(active, unknown), lock), candidate(active, unknown))
+})
+
+test('rejects removed or reordered prior overrides but allows additions and requoting', () => {
+  const prior = 'parse5@<7: ^7.3.0'
+  const before = candidate(prior)
+  const fixed = lock.replaceAll('4.13.19', '4.13.28')
+  assert.throws(() => validate([before, lock], [candidate(safe), fixed]), /removed or reordered overrides/)
+  const reordered = candidate(prior, safe).replace('  vite: 8.3.8\n', '').replace(`  ${prior}\n`, `  ${prior}\n  vite: 8.3.8\n`)
+  assert.throws(() => validate([before, lock], [reordered, fixed]), /removed or reordered overrides/)
+  const requoted = candidate(prior, safe).replace(prior, "'parse5@<7': \"^7.3.0\"")
+  assert.equal(validate([before, lock], [requoted, fixed]).jump, false)
+})
+
+test('warns about a vulnerable bare pin without holding back other fixes', t => {
+  const log = t.mock.method(console, 'log', () => {})
+  const pin = 'minimatch: 11.0.13'
+  const before = candidate(pin)
+  const after = select(before, candidate(pin, ...auditFixes), auditLock)
+  assert.equal(after, candidate(pin, auditFixes[1]))
+  assert.deepEqual(log.mock.calls.map(call => call.arguments), [['::warning::minimatch has a bare pin, fix it by hand']])
+  assert.equal(validate([before, auditLock], [after, auditLock.replace('  tar@8.1.8:\n', '')]).jump, false)
+  const safePin = 'minimatch: 11.0.31'
+  assert.equal(select(candidate(safePin), candidate(safePin, ...auditFixes), auditLock), candidate(safePin, ...auditFixes))
 })
 
 test('rejects a hidden version field and an escaped resolution key', () => {

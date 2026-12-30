@@ -2,8 +2,9 @@ name: Fix dependency advisories
 
 on:
   # GitHub disables schedules in public repos after 60 days without activity.
+  # It can also delay or drop a scheduled run, so there are two a day.
   schedule:
-    - cron: '27 4 * * *'
+    - cron: '27 4,16 * * *'
   workflow_dispatch:
 
 permissions: {}

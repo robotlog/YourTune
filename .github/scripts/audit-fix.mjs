@@ -55,25 +55,36 @@ function packages(lock) {
 }
 
 // Prereleases and unknown tokens count as matched: that can only make a fix manual.
-function matches(installed, constraint) {
+function matches(installed, constraint, unknown = true) {
   if (!constraint) return true
-  if (!/^\d+\.\d+\.\d+$/.test(installed)) return true
+  if (!/^\d+\.\d+\.\d+$/.test(installed)) return unknown
   if (constraint === '*') return true
   const parts = installed.split('.').map(Number)
   return constraint.split('||').some(group => group.trim().replace(/([<>]=?|=)\s+/g, '$1').split(/\s+/).every(token => {
     const rule = token.match(/^(<=|>=|<|>|=)?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/)
-    if (!rule) return true
+    if (!rule) return unknown
     const [, op = '=', ...target] = rule
     const delta = target.reduce((difference, n, i) => difference || (n === undefined ? 0 : parts[i] - Number(n)), 0)
     return ({ '<': delta < 0, '<=': delta <= 0, '>': delta > 0, '>=': delta >= 0, '=': delta === 0 })[op]
   }))
 }
 
+const parentSeparator = />(?=[a-z@])/
 function target(key) {
-  const leaf = key.split(/>(?=[a-z@])/).at(-1)
+  const leaf = key.split(parentSeparator).at(-1)
   return leaf.match(new RegExp(`^(${name})(?:@(.+))?$`)).slice(1)
 }
 const patchedVersion = row => row.value.match(bounded)?.[1]
+const operator = row => row.value.match(/^[~^=]?/)[0]
+const stable = v => /^\d+\.\d+\.\d+$/.test(v)
+const rises = (old, next) => stable(old) && stable(next) && matches(next, `>${old}`)
+function admits(row, v) {
+  const base = patchedVersion(row)
+  if (!stable(v) || !stable(base)) return false
+  if (row.value.startsWith('~')) return v.split('.').slice(0, 2).join('.') === base.split('.').slice(0, 2).join('.') && matches(v, `>=${base}`)
+  if (row.value.startsWith('^') && !base.startsWith('0.0.')) return track(v) === track(base) && matches(v, `>=${base}`)
+  return v === base
+}
 // shortcut: a dependent with a range like `^7 || ^8` can still move between two majors that are both installed.
 function jump(row, key, versions) {
   const [pkg, constraint] = target(key)
@@ -99,18 +110,41 @@ export function select(before, proposed, lock) {
     .map(line => line.match(new RegExp(`^  ['"]?(${name})(?:@|['"]?:)`))?.[1]))
   const versions = packages(lock)
   // A parent-scoped pin beats the audit's override.
-  const pinned = new Set([...prior.keys()].filter(k => />(?=[a-z@])/.test(k)).map(k => target(k)[0]))
+  const pinned = new Set([...prior.keys()].filter(k => parentSeparator.test(k)).map(k => target(k)[0]))
   const candidates = changedOverrides(prior, overrides(proposed)).filter(([key]) => {
-    const [pkg] = target(key)
+    const [pkg, constraint] = target(key)
+    const bare = prior.get(pkg)
+    const base = bare && patchedVersion(bare)
+    // A selector can win for some dependents while the bare pin still supplies vulnerable versions to others.
+    const blocked = bare && (!base || matches(base, constraint) ||
+      [...(versions.get(pkg) ?? [])].some(v => admits(bare, v) && matches(v, constraint)))
     // validate would reject these on every run and hold back the other fixes.
     const reason = patched.has(pkg) ? 'is patched' : pinned.has(pkg) ? 'has a parent-scoped pin' :
+      blocked ? 'has a bare pin' :
       !versions.has(pkg) ? 'is not in the project lockfile' : ''
     if (reason) console.log(`::warning::${pkg} ${reason}, fix it by hand`)
     return !reason && !young.has(pkg)
   })
   const safe = candidates.filter(([key, row]) => !jump(row, key, versions))
   if (!candidates.length) return before
-  for (const [key, row] of safe.length ? safe : candidates) prior.set(key, row)
+  const chosen = new Map(safe.length ? safe : candidates)
+  for (const [key, row] of chosen) prior.set(key, row)
+  const ordered = [...chosen].map(([key, row]) => [key, patchedVersion(row)]).filter(([, v]) => stable(v))
+    .sort(([, a], [, b]) => rises(a, b) ? -1 : rises(b, a) ? 1 : 0)
+  for (const [key, patched] of ordered) {
+    const [pkg, constraint] = target(key)
+    if (!constraint || parentSeparator.test(key)) continue
+    for (const [oldKey, oldRow] of prior) {
+      const [oldPkg, oldConstraint] = target(oldKey)
+      if (oldPkg !== pkg || !oldConstraint || chosen.has(oldKey)) continue
+      const old = patchedVersion(oldRow)
+      if (!rises(old, patched) || track(old) !== track(patched)) continue
+      const value = operator(oldRow) + patched
+      if (![...versions.get(pkg)].some(v => admits(oldRow, v) && matches(v, constraint, false) && !admits({ value }, v))) continue
+      const line = oldRow.line.replace(/: (['"]?).*$/, (_, quote) => `: ${quote}${value}${quote}`)
+      prior.set(oldKey, { ...oldRow, value, line })
+    }
+  }
   const block = section(before, 'overrides')[0]
   const replacement = `overrides:\n${[...prior.values()].map(row => row.line).join('\n')}\n`
   return block ? before.replace(block, replacement + block.match(/\n*$/)[0].slice(1)) : before + replacement
@@ -143,15 +177,25 @@ export function validate([oldWorkspace, oldLock], [workspace, lock]) {
       (/^      /.test(line) && !/^  [^ ]/.test(body[i - 1])), 'forbidden package field'))
   }
   const before = packages(oldLock), after = packages(lock)
-  const pending = changedOverrides(overrides(oldWorkspace), overrides(workspace))
+  const prior = overrides(oldWorkspace)
+  const nextOverrides = overrides(workspace)
+  assert.deepEqual([...nextOverrides.keys()].filter(key => prior.has(key)), [...prior.keys()], 'removed or reordered overrides')
+  const pending = changedOverrides(prior, nextOverrides)
   assert(pending.every(([, row]) => bounded.test(row.value)), 'unbounded override')
+  let major = false
   for (const [key, row] of pending) {
     const [pkg, constraint] = target(key)
     const old = [...(before.get(pkg) ?? [])], next = [...(after.get(pkg) ?? [])]
-    assert(old.some(v => matches(v, constraint) && !next.includes(v)) ||
-      next.some(v => !old.includes(v) && track(v) === track(patchedVersion(row))), `override changes no package version: ${key}`)
+    const previous = prior.get(key)
+    const oldPatched = previous && patchedVersion(previous), patched = patchedVersion(row)
+    // The selector matches requests, not the versions its old target put in the lockfile.
+    const raised = constraint && !parentSeparator.test(key) && rises(oldPatched, patched) &&
+      track(oldPatched) === track(patched) && operator(previous) === operator(row) &&
+      old.some(v => !next.includes(v) && admits(previous, v) && !admits(row, v)) && next.some(v => admits(row, v))
+    assert(raised || old.some(v => matches(v, constraint) && !next.includes(v)) ||
+      next.some(v => !old.includes(v) && track(v) === track(patched)), `override changes no package version: ${key}`)
+    major ||= !raised && ((previous && (!stable(oldPatched) || !stable(patched) || rises(patched, oldPatched))) || jump(row, key, before))
   }
-  let major = pending.some(([key, row]) => jump(row, key, before))
   const changes = []
   for (const pkg of new Set([...before.keys(), ...after.keys()])) {
     const old = [...(before.get(pkg) ?? [])], next = [...(after.get(pkg) ?? [])]

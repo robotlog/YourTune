@@ -27,6 +27,7 @@ overrides:
   tar@<=8.2.0: ^8.2.1
   js-yaml@>=4.0.0 <4.3.3: ^4.3.3
   ws@>=8.0.0 <8.23.4: ^8.23.4
+  glob@>=9.2.0 <15.0.14: ^15.0.14
 patchedDependencies:
   fflate@0.8.3: patches/fflate@0.8.3.patch
   vudio@2.1.1: patches/vudio@2.1.1.patch

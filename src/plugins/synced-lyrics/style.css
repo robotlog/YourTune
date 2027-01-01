@@ -181,11 +181,13 @@
 
 .lyrics-picker-offset {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   width: 100%;
 }
 
-.lyrics-picker-offset button {
+.lyrics-picker-offset button,
+.lyrics-picker-versions button {
   background: transparent;
   color: inherit;
   border: 0;
@@ -194,8 +196,51 @@
   padding: 5px 10px;
 }
 
-.lyrics-picker-offset button:hover {
+.lyrics-picker-offset button:hover,
+.lyrics-picker-versions button:hover,
+.lyrics-picker-versions button[aria-pressed='true'] {
   background-color: hsla(0, 0%, 100%, 0.1);
+}
+
+.lyrics-picker-versions {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lyrics-picker-versions form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  padding: 0.4em;
+}
+
+.lyrics-picker-versions input {
+  flex: 1 1 8em;
+  min-width: 0;
+  color-scheme: dark;
+}
+
+.lyrics-picker-versions-list {
+  max-height: min(18rem, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.4em;
+}
+
+.lyrics-picker-versions-list button {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 4px;
+  text-align: start;
+}
+
+.lyrics-picker-versions-list button > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .lyrics-picker-content {
@@ -265,6 +310,11 @@ div:has(> .lyrics-picker) {
     transition: top 325ms ease-in-out;
 
     backdrop-filter: blur(5px);
+
+    &:focus-within,
+    &:has(.lyrics-picker-versions:not([hidden])) {
+      top: 0 !important;
+    }
   }
 }
 

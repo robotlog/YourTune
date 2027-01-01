@@ -3,16 +3,31 @@ import { register } from 'node:module';
 import { expect, test } from '@playwright/test';
 
 import { fetchLRCLib } from '../src/plugins/synced-lyrics/lrclib-fetch';
+import { LRC } from '../src/plugins/synced-lyrics/parsers/lrc';
+import { ProviderNames } from '../src/plugins/synced-lyrics/providers';
+import { offsetKey } from '../src/plugins/synced-lyrics/renderer/offset';
 
 import type { LRCLib as LRCLibClass } from '../src/plugins/synced-lyrics/providers/LRCLib';
 import type { SearchSongInfo } from '../src/plugins/synced-lyrics/types';
+import type { SongInfo } from '../src/providers/song-info';
 
-// LRCLib only needs `config` from the Solid renderer, which cannot load under node:
-// a resolve hook swaps that one module for a stub before LRCLib is imported.
+// Keep the real LRCLib provider and store while stubbing the browser-only dependencies.
 register(
   'data:text/javascript,' +
     encodeURIComponent(`
 export async function resolve(specifier, context, next) {
+  if (specifier.includes('song-info-front')) {
+    return {
+      url: 'data:text/javascript,export const getSongInfo = () => globalThis.__lyricsSong;',
+      shortCircuit: true,
+    };
+  }
+  if (specifier.endsWith('/providers/renderer') || specifier.endsWith('/providers/renderer.ts')) {
+    return {
+      url: 'data:text/javascript,export const providers = globalThis.__lyricsProviders;',
+      shortCircuit: true,
+    };
+  }
   if (specifier.includes('/renderer/renderer')) {
     return {
       url: 'data:text/javascript,export const config = () => ({ showLyricsEvenIfInexact: globalThis.__lrclibInexact === true });',
@@ -28,10 +43,23 @@ export async function resolve(specifier, context, next) {
   return next(specifier, context);
 }`),
 );
-const { LRCLib } =
+const { LRCLib, lrclibChoiceKey } =
   (await import('../src/plugins/synced-lyrics/providers/LRCLib')) as {
     LRCLib: typeof LRCLibClass;
+    lrclibChoiceKey: (id: string) => string;
   };
+const provider = new LRCLib();
+const globals = globalThis as typeof globalThis & {
+  __lyricsSong: SongInfo;
+  __lyricsProviders: { LRCLib: LRCLibClass; YTMusic: object; LyricsGenius: object };
+};
+globals.__lyricsProviders = {
+  LRCLib: provider,
+  YTMusic: { search: async () => null },
+  LyricsGenius: { search: async () => null },
+};
+const { chooseLRCLibVersion, fetchLyrics, lyricsStore, retrySearch } =
+  await import('../src/plugins/synced-lyrics/renderer/store');
 (
   globalThis as {
     __lrclibFetch?: (urls: string[]) => ReturnType<typeof fetchLRCLib>;
@@ -65,6 +93,7 @@ const item = (over: Record<string, unknown> = {}) => ({
 });
 
 const song: SearchSongInfo = {
+  videoId: 'song',
   title: 'Song',
   artist: 'Artist',
   songDuration: 200,
@@ -77,6 +106,20 @@ const realAbortTimeout = AbortSignal.timeout.bind(AbortSignal);
 
 let calls: Call[];
 let delays: number[];
+const storage = new Map<string, string>();
+const localStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+
+test.beforeEach(() => {
+  storage.clear();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    },
+  });
+});
 
 // Replays `replies` in order, records requests and every requested sleep (without sleeping).
 const install = (replies: Reply[]) => {
@@ -110,6 +153,11 @@ const search = async (info: SearchSongInfo = song) => {
 };
 
 test.afterEach(() => {
+  if (localStorageDescriptor) {
+    Object.defineProperty(globalThis, 'localStorage', localStorageDescriptor);
+  } else {
+    Reflect.deleteProperty(globalThis, 'localStorage');
+  }
   AbortSignal.timeout = realAbortTimeout;
   (globalThis as { __lrclibInexact?: boolean }).__lrclibInexact = false;
   globalThis.fetch = realFetch;
@@ -275,6 +323,17 @@ test('null plainLyrics gives undefined lyrics, synced lines kept', async () => {
   expect(result?.lines?.map((l) => l.text)).toContain('line');
 });
 
+test('automatic keeps timestamp-only lyrics and ranks before strict entry validation', async () => {
+  install([json([
+    item({ id: 1, albumName: 123, plainLyrics: null, syncedLyrics: '[00:01.00]' }),
+    item({ id: 2, duration: 201 }),
+  ])]);
+  const result = await search();
+  expect(result?.lrclibId).toBe(1);
+  expect(result?.lyrics).toBeUndefined();
+  expect(result?.lines?.at(-1)).toMatchObject({ text: '', timeInMs: 1000, status: 'upcoming' });
+});
+
 // A response whose body records whether it was cancelled instead of being left open
 const streamed = (code: number, headers: HeadersInit = {}) => {
   const state = { cancelled: false };
@@ -339,6 +398,19 @@ test('the body of a permanent error is cancelled before throwing', async () => {
 
   await expect(search()).rejects.toThrow('bad HTTPStatus(404)');
   expect(state.cancelled).toBe(true);
+});
+
+test('a search retries if cancelling an HTTP error body is interrupted', async () => {
+  const body = new ReadableStream({
+    cancel() {
+      throw new TypeError('terminated');
+    },
+  });
+  install([new Response(body, { status: 404 }), json([item()])]);
+
+  expect((await search())?.lrclibId).toBe(1);
+  expect(calls).toHaveLength(2);
+  expect(delays).toEqual([1000]);
 });
 
 test('the body of a retried and of the final failing response is cancelled', async () => {
@@ -427,4 +499,278 @@ test('a new lookup starts with a fresh budget', async () => {
   await search();
 
   expect(delays).toEqual([9000]);
+});
+
+test('versions ignore artist and duration filters, drop empty entries, and rank synced by closest length first', async () => {
+  install([json([
+    item({ id: 2, duration: 200, syncedLyrics: null }),
+    item({ id: 3, artistName: 'Someone Else', duration: 320 }),
+    item({ id: 4, duration: 204 }),
+    item({ id: 5, instrumental: true }),
+    item({ id: 6, plainLyrics: ' ', syncedLyrics: '\n[00:01.00]' }),
+    item({ id: 7, duration: 201, syncedLyrics: null }),
+    null,
+  ])]);
+
+  const versions = await provider.searchVersions(song);
+  expect(calls[0].url).toContain('artist_name=Artist');
+  expect(versions.map((version) => version.lyrics.lrclibId)).toEqual([4, 3, 2, 7]);
+  expect(versions[1]).toMatchObject({ artist: 'Someone Else', album: 'Album', duration: 320 });
+  expect(versions[1].lyrics.lines?.at(-1)).toMatchObject({ text: 'line', status: 'upcoming' });
+  expect(versions[2].lyrics).toMatchObject({ lyrics: 'plain', lines: undefined });
+});
+
+test('submitted text uses only q and the list stops parsing after 20 usable entries', async () => {
+  install([json(Array.from({ length: 23 }, (_, i) => item({ id: i + 1 })))]);
+  const parse = LRC.parse;
+  let parsed = 0;
+  LRC.parse = (raw) => {
+    parsed++;
+    return parse(raw);
+  };
+  try {
+    const versions = await provider.searchVersions(song, '名前 & artist');
+    expect([...new URL(calls[0].url).searchParams]).toEqual([['q', '名前 & artist']]);
+    expect(versions).toHaveLength(20);
+    expect(parsed).toBe(20);
+  } finally {
+    LRC.parse = parse;
+  }
+});
+
+test('the list continues past 20 timestamp-only entries to find usable lyrics', async () => {
+  const silent = Array.from({ length: 20 }, (_, i) =>
+    item({ id: i + 1, plainLyrics: null, syncedLyrics: '[00:01.00]' }),
+  );
+  install([json([...silent, item({ id: 21, syncedLyrics: null })])]);
+
+  const versions = await provider.searchVersions(song);
+  expect(versions.map(({ lyrics }) => lyrics.lrclibId)).toEqual([21]);
+});
+
+test('a remembered ID loads a single object and shares the lyrics mapping', async () => {
+  storage.set(lrclibChoiceKey(song.videoId), '42');
+  const match = item({ id: 42, trackName: 'Another version' });
+  install([json(match), json([match])]);
+
+  const remembered = await search();
+  const [listed] = await provider.searchVersions(song);
+  expect(new URL(calls[0].url).pathname).toBe('/api/get/42');
+  expect(remembered).toEqual(listed.lyrics);
+  expect(remembered?.title).toBe('Another version');
+});
+
+test('invalid saved IDs are ignored', async () => {
+  for (const invalid of ['null', '-1', '0', '0x2a', '1e2', '4.2', '9007199254740992']) {
+    storage.set(lrclibChoiceKey(song.videoId), invalid);
+    install([json([item()])]);
+    expect((await search())?.lrclibId).toBe(1);
+    expect(new URL(calls[0].url).pathname).toBe('/api/search');
+  }
+});
+
+for (const missing of ['404', 'lyricless'] as const) {
+  test(`a ${missing} saved result falls back to the unchanged automatic search`, async () => {
+    storage.set(lrclibChoiceKey(song.videoId), '42');
+    install([
+      missing === '404' ? status(404) : json(item({ id: 42, plainLyrics: null, syncedLyrics: '[00:01.00]' })),
+      json([item()]),
+    ]);
+    expect((await search())?.lrclibId).toBe(1);
+    expect(calls.map(({ url }) => new URL(url).pathname)).toEqual(['/api/get/42', '/api/search']);
+    expect(delays).toEqual([]);
+  });
+}
+
+test('a saved ID network failure reports the error and keeps the saved choice', async () => {
+  const key = lrclibChoiceKey(song.videoId);
+  storage.set(key, '42');
+  const error = new TypeError('fetch failed');
+  install([error, error, error, error]);
+
+  await expect(search()).rejects.toBe(error);
+  expect(calls).toHaveLength(4);
+  expect(calls.every(({ url }) => new URL(url).pathname === '/api/get/42')).toBe(true);
+  expect(storage.get(key)).toBe('42');
+});
+
+test('only a standalone LRCLib get-by-id URL may load a single object', async () => {
+  const get = 'https://lrclib.net/api/get/42';
+  install([json(item({ id: 42 }))]);
+  const request = (urls: string[]) => fetchLRCLib((url, init) => fetch(url, init), urls);
+  expect(await request([get])).toMatchObject({ ok: true, status: 200 });
+  for (const urls of [
+    ['https://example.com/api/get/42'],
+    ['https://genius.com/api/get/42'],
+    ['https://lrclib.net/api/get/not-an-id'],
+    [`${get}?q=song`],
+    ['https://lrclib.net/api/search', get],
+  ]) {
+    await expect(request(urls)).rejects.toThrow('Disallowed');
+  }
+  expect(calls).toHaveLength(1);
+});
+
+test('selecting versions updates the song cache and only resets timing when the entry changes', async () => {
+  const info = { ...song, videoId: 'manual' } as SongInfo;
+  const other = { ...song, videoId: 'other' } as SongInfo;
+  const key = lrclibChoiceKey(info.videoId);
+  const offset = offsetKey(info.videoId, 'LRCLib');
+  const otherOffset = offsetKey(info.videoId, 'YTMusic');
+  install([json([item()]), json([item(), item({ id: 2 })]), json([]), json([item()])]);
+  globals.__lyricsSong = info;
+  await fetchLyrics(info);
+  const [first, second] = await provider.searchVersions(info);
+  storage.set(offset, '300');
+  storage.set(otherOffset, '400');
+
+  await chooseLRCLibVersion(info, first);
+  expect(storage.get(key)).toBe('1');
+  expect(storage.get(offset)).toBe('300');
+  await chooseLRCLibVersion(info, second);
+  expect(storage.get(key)).toBe('2');
+  expect(storage.has(offset)).toBe(false);
+  expect(storage.get(otherOffset)).toBe('400');
+  expect(lyricsStore.lyrics.LRCLib.data?.lrclibId).toBe(2);
+
+  storage.set(offset, '200');
+  await chooseLRCLibVersion(info, second);
+  expect(storage.get(offset)).toBe('200');
+  globals.__lyricsSong = other;
+  await fetchLyrics(other);
+  globals.__lyricsSong = info;
+  await fetchLyrics(info);
+  expect(lyricsStore.lyrics.LRCLib.data?.lrclibId).toBe(2);
+  expect(calls).toHaveLength(3);
+
+  const automatic = chooseLRCLibVersion(info, null);
+  expect(storage.has(key)).toBe(false);
+  expect(storage.get(offset)).toBe('200');
+  await automatic;
+  expect(storage.has(offset)).toBe(false);
+  expect(lyricsStore.lyrics.LRCLib.data?.lrclibId).toBe(1);
+  storage.set(offset, '100');
+  await chooseLRCLibVersion(info, null);
+  expect(storage.get(offset)).toBe('100');
+  expect(calls).toHaveLength(4);
+});
+
+for (const outcome of ['same entry', 'failure'] as const) {
+  test(`Automatic preserves timing on ${outcome}`, async () => {
+    const info = { ...song, videoId: `automatic-${outcome}` } as SongInfo;
+    const key = lrclibChoiceKey(info.videoId);
+    const offset = offsetKey(info.videoId, 'LRCLib');
+    install([
+      json([item()]),
+      json([item()]),
+      outcome === 'same entry' ? json([item()]) : status(400),
+      json([item({ id: 2 })]),
+    ]);
+    globals.__lyricsSong = info;
+    await fetchLyrics(info);
+    const [version] = await provider.searchVersions(info);
+    await chooseLRCLibVersion(info, version);
+    storage.set(offset, '500');
+
+    const request = chooseLRCLibVersion(info, null);
+    expect(storage.has(key)).toBe(false);
+    await request;
+    expect(storage.get(offset)).toBe('500');
+    expect(lyricsStore.lyrics.LRCLib.state).toBe(outcome === 'same entry' ? 'done' : 'error');
+    if (outcome === 'failure') {
+      await retrySearch(ProviderNames.LRCLib, info);
+      expect(lyricsStore.lyrics.LRCLib.data?.lrclibId).toBe(2);
+      expect(storage.has(offset)).toBe(false);
+    }
+  });
+}
+
+test('Automatic resets timing against the saved ID while that entry is still loading', async () => {
+  const info = { ...song, videoId: 'automatic-during-load' } as SongInfo;
+  const key = lrclibChoiceKey(info.videoId);
+  const offset = offsetKey(info.videoId, 'LRCLib');
+  storage.set(key, '42');
+  storage.set(offset, '500');
+  globals.__lyricsSong = info;
+  install([json([item()])]);
+  const fetchSearch = globalThis.fetch;
+  const saved = Promise.withResolvers<Response>();
+  globalThis.fetch = (input, init) => String(input).endsWith('/api/get/42')
+    ? saved.promise
+    : fetchSearch(input, init);
+
+  const loading = fetchLyrics(info);
+  expect(lyricsStore.lyrics.LRCLib.state).toBe('fetching');
+  await chooseLRCLibVersion(info, null);
+  expect(storage.has(key)).toBe(false);
+  expect(storage.has(offset)).toBe(false);
+  saved.resolve(json(item({ id: 42 })));
+  await loading;
+  expect(lyricsStore.lyrics.LRCLib.data?.lrclibId).toBe(1);
+});
+
+test('late lookups cannot replace a manual result or land on a different song', async () => {
+  const info = { ...song, videoId: 'slow' } as SongInfo;
+  const other = { ...song, videoId: 'next' } as SongInfo;
+  const realSearch = provider.search;
+  const slow = Promise.withResolvers<Awaited<ReturnType<typeof realSearch>>>();
+  install([json([item({ id: 2 })]), json([item({ id: 3 })])]);
+  const [picked] = await provider.searchVersions(info);
+  provider.search = (song) => song.videoId === info.videoId
+    ? slow.promise
+    : realSearch.call(provider, song);
+  try {
+    globals.__lyricsSong = info;
+    const request = fetchLyrics(info);
+    await chooseLRCLibVersion(info, picked);
+    globals.__lyricsSong = other;
+    await fetchLyrics(other);
+    await chooseLRCLibVersion(info, null);
+    slow.resolve({ title: 'Stale', artists: ['Artist'], lrclibId: 1 });
+    await request;
+
+    expect(lyricsStore.lyrics.LRCLib.data?.lrclibId).toBe(3);
+    globals.__lyricsSong = info;
+    await fetchLyrics(info);
+    expect(lyricsStore.lyrics.LRCLib.data?.lrclibId).toBe(2);
+  } finally {
+    provider.search = realSearch;
+  }
+});
+
+test('a retry for an evicted song cannot overwrite the manual pick after revisiting it', async () => {
+  const info = { ...song, videoId: 'evicted' } as SongInfo;
+  const realSearch = provider.search;
+  const retry = Promise.withResolvers<Awaited<ReturnType<typeof realSearch>>>();
+  const original = { title: 'Original', artists: ['Artist'], lrclibId: 1 };
+  let visits = 0;
+  provider.search = async (song) => {
+    if (song.videoId !== info.videoId) return null;
+    if (++visits === 2) return retry.promise;
+    return original;
+  };
+  try {
+    globals.__lyricsSong = info;
+    await fetchLyrics(info);
+    const request = retrySearch(ProviderNames.LRCLib, info);
+    for (let index = 0; index < 50; index++) {
+      const next = { ...song, videoId: `fill-${index}` } as SongInfo;
+      globals.__lyricsSong = next;
+      await fetchLyrics(next);
+    }
+
+    globals.__lyricsSong = info;
+    await fetchLyrics(info);
+    expect(visits).toBe(3);
+    install([json([item({ id: 2 })])]);
+    const [picked] = await provider.searchVersions(info);
+    await chooseLRCLibVersion(info, picked);
+    retry.resolve({ ...original, lrclibId: 3 });
+    await request;
+
+    expect(lyricsStore.lyrics.LRCLib.data?.lrclibId).toBe(2);
+    expect(storage.get(lrclibChoiceKey(info.videoId))).toBe('2');
+  } finally {
+    provider.search = realSearch;
+  }
 });

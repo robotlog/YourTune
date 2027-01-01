@@ -1,4 +1,5 @@
 import { jaroWinkler } from '@skyra/jaro-winkler';
+import * as z from 'zod';
 
 import { LRC } from '../parsers/lrc';
 import { lrclibFetch } from '../renderer';
@@ -6,18 +7,78 @@ import { config } from '../renderer/renderer';
 
 import type { LyricProvider, LyricResult, SearchSongInfo } from '../types';
 
+const entrySchema = z.object({
+  id: z.int().positive(),
+  trackName: z.string(),
+  artistName: z.string(),
+  albumName: z.string().nullish(),
+  duration: z.number().nonnegative(),
+  instrumental: z.boolean(),
+  plainLyrics: z.string().nullish(),
+  syncedLyrics: z.string().nullish(),
+});
+
+type LRCLibEntry = z.infer<typeof entrySchema>;
+type LRCLibResult = LyricResult & { lrclibId: number };
+export type LRCLibVersion = {
+  artist: string;
+  album: string;
+  duration: number;
+  lyrics: LRCLibResult;
+};
+
+export const lrclibChoiceKey = (videoId: string) => `ytmd-sl-lrclib-${videoId}`;
+
+export const readLRCLibChoice = (storage: Pick<Storage, 'getItem'>, videoId: string) => {
+  const value = storage.getItem(lrclibChoiceKey(videoId));
+  if (!value || !/^[1-9]\d*$/.test(value)) return undefined;
+  const id = Number(value);
+  return Number.isSafeInteger(id) ? id : undefined;
+};
+
+const toResult = (entry: LRCLibEntry, strict = false): LRCLibResult | null => {
+  if (entry.instrumental) return null;
+  const rawLines = entry.syncedLyrics
+    ? LRC.parse(entry.syncedLyrics).lines
+    : undefined;
+  const lines = strict && !rawLines?.some((line) => line.text) ? undefined : rawLines;
+  const lyrics = strict && !entry.plainLyrics?.trim() ? undefined : entry.plainLyrics;
+  if (strict ? !lines && !lyrics : !entry.syncedLyrics && !entry.plainLyrics) return null;
+
+  return {
+    lrclibId: entry.id,
+    title: entry.trackName,
+    artists: entry.artistName.split(/[&,]/g),
+    lines: lines?.map((line) => ({ ...line, status: 'upcoming' as const })),
+    lyrics: lyrics ?? undefined,
+  };
+};
+
 export class LRCLib implements LyricProvider {
   name = 'LRCLib';
   baseUrl = 'https://lrclib.net';
 
-  async search({
+  async search(song: SearchSongInfo): Promise<LRCLibResult | null> {
+    const id = readLRCLibChoice(localStorage, song.videoId);
+    if (id !== undefined) {
+      const response = await lrclibFetch([`${this.baseUrl}/api/get/${id}`]);
+      if (response.status !== 404) {
+        const entry = entrySchema.safeParse(JSON.parse(response.body));
+        if (entry.success && entry.data.id === id) {
+          const lyrics = toResult(entry.data, true);
+          if (lyrics) return lyrics;
+        }
+      }
+    }
+    return this.searchAutomatic(song);
+  }
+
+  private async searchEntries({
     title,
     alternativeTitle,
     artist,
     album,
-    songDuration,
-    tags,
-  }: SearchSongInfo): Promise<LyricResult | null> {
+  }: SearchSongInfo, text?: string): Promise<LRCLibEntry[]> {
     let query = new URLSearchParams({
       artist_name: artist,
       track_name: title,
@@ -38,8 +99,40 @@ export class LRCLib implements LyricProvider {
         urls.push(`${this.baseUrl}/api/search?${query.toString()}`);
       }
     }
-    const response = await lrclibFetch(urls);
-    const data = JSON.parse(response.body) as LRCLIBSearchResponse;
+    const response = await lrclibFetch(text === undefined
+      ? urls
+      : [`${this.baseUrl}/api/search?${new URLSearchParams({ q: text })}`]);
+    return JSON.parse(response.body) as LRCLibEntry[];
+  }
+
+  async searchVersions(song: SearchSongInfo, text?: string): Promise<LRCLibVersion[]> {
+    const data = await this.searchEntries(song, text);
+    const ranked = data.flatMap((item) => {
+      const entry = entrySchema.safeParse(item);
+      if (!entry.success || entry.data.instrumental) return [];
+      const { plainLyrics, syncedLyrics } = entry.data;
+      return plainLyrics?.trim() || syncedLyrics?.trim() ? [entry.data] : [];
+    }).sort((a, b) => Number(!!b.syncedLyrics?.trim()) - Number(!!a.syncedLyrics?.trim())
+      || (Math.abs(a.duration - song.songDuration) - Math.abs(b.duration - song.songDuration)),
+    );
+    const versions: LRCLibVersion[] = [];
+    for (const entry of ranked) {
+      const lyrics = toResult(entry, true);
+      if (!lyrics) continue;
+      versions.push({
+        artist: entry.artistName,
+        album: entry.albumName ?? '',
+        duration: entry.duration,
+        lyrics,
+      });
+      if (versions.length === 20) break;
+    }
+    return versions;
+  }
+
+  async searchAutomatic(song: SearchSongInfo): Promise<LRCLibResult | null> {
+    const { artist, songDuration, tags } = song;
+    const data = await this.searchEntries(song);
 
     const filteredResults = [];
     for (const item of data) {
@@ -116,38 +209,6 @@ export class LRCLib implements LyricProvider {
       return null;
     }
 
-    if (closestResult.instrumental) {
-      return null;
-    }
-
-    const raw = closestResult.syncedLyrics;
-    const plain = closestResult.plainLyrics;
-    if (!raw && !plain) {
-      return null;
-    }
-
-    return {
-      title: closestResult.trackName,
-      artists: closestResult.artistName.split(/[&,]/g),
-      lines: raw
-        ? LRC.parse(raw).lines.map((l) => ({
-            ...l,
-            status: 'upcoming' as const,
-          }))
-        : undefined,
-      lyrics: plain ?? undefined,
-    };
+    return toResult(closestResult);
   }
 }
-
-type LRCLIBSearchResponse = {
-  id: number;
-  name: string;
-  trackName: string;
-  artistName: string;
-  albumName: string;
-  duration: number;
-  instrumental: boolean;
-  plainLyrics: string | null;
-  syncedLyrics: string | null;
-}[];

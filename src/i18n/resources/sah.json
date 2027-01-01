@@ -8,5 +8,10 @@
         "load-all": "Плагиннары загрузкалыбыт"
       }
     }
+  },
+  "language": {
+    "code": "sah",
+    "local-name": "Саха тыла",
+    "name": "Yakut"
   }
 }

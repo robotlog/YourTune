@@ -7,5 +7,10 @@
         "initialize-failed": "Pamyłka padčas inicyjalizacyi dadatku \"{{pluginName}}\""
       }
     }
+  },
+  "language": {
+    "code": "be-Latn",
+    "local-name": "Biełaruskaja (łacinka)",
+    "name": "Belarusian (Latin)"
   }
 }

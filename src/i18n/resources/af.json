@@ -11,8 +11,9 @@
     }
   },
   "language": {
-    "local-name": "Die plaaslike naam van die taal.\n\ne.g. 日本語, 한국어, English, Русский",
-    "name": "Engelse naam van die taal.\n\ne.g. Japanese, Korean, English, Russian"
+    "code": "af",
+    "local-name": "Afrikaans",
+    "name": "Afrikaans"
   },
   "main": {
     "console": {

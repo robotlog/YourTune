@@ -11,5 +11,10 @@
         "unload-failed": "Pluginta mana uraykachiyta atirqanchu \"{{pluginName}}\""
       }
     }
+  },
+  "language": {
+    "code": "qu",
+    "local-name": "Runa Simi",
+    "name": "Quechua"
   }
 }

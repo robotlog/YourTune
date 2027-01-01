@@ -10,7 +10,7 @@ export const readOffset = (value: string | null) => {
 };
 
 export const stepOffset = (offset: number, step: number) =>
-  Math.max(-10000, Math.min(10000, offset + step * 100));
+  Math.max(-10000, Math.min(10000, offset + (step * 100)));
 
 export const saveOffset = (storage: Pick<Storage, 'removeItem' | 'setItem'>, key: string, offset: number) => {
   if (offset === 0) storage.removeItem(key);

@@ -118,11 +118,17 @@ export const previousTrack = (root: ParentNode = document) => {
 // Pause only while playing (1) or buffering (3). A track that is loaded but
 // was never started (unstarted -1, cued 5) or has ended (0) is not paused,
 // and pausing it does nothing.
-export const togglePlay = (root: ParentNode = document) => {
+export const togglePlay = (
+  root: ParentNode = document,
+  beforePlay?: () => void,
+) => {
   const api = getPlayerApi(root);
   const state = api?.getPlayerState?.();
   if (state === 1 || state === 3) api?.pauseVideo?.();
-  else api?.playVideo?.();
+  else if (api?.playVideo) {
+    beforePlay?.();
+    api.playVideo();
+  }
 };
 
 export const toggleMute = (root: ParentNode = document) => {

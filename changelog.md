@@ -12,6 +12,7 @@ Features:
 - Tray: Like and Dislike entries for the current song, by @i-stadnyk ([pear-desktop#4903](https://github.com/pear-devs/pear-desktop/pull/4903)).
 - Synced Lyrics: buttons in the lyrics header move the lyrics earlier or later, saved per song ([#87](https://github.com/robotlog/YourTune/pull/87)).
 - Synced Lyrics: pick another LRCLib result by hand when the automatic one is wrong, saved per song ([#89](https://github.com/robotlog/YourTune/pull/89)).
+- New Prefer Song plugin: albums, EPs and singles play the studio recording instead of the music video's audio when available. It's off by default, by @omarcinkonis ([pear-desktop#4708](https://github.com/pear-devs/pear-desktop/pull/4708), [#90](https://github.com/robotlog/YourTune/pull/90)).
 
 Fixes:
 

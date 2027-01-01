@@ -10,6 +10,7 @@ Fixes:
 
 - Synced Lyrics: the lyrics search cache keeps at most 50 songs, never dropping the current song or a search still in flight ([#68](https://github.com/robotlog/YourTune/pull/68)).
 - Language menu: Kazakh, Khmer, Northern Kurdish, Quechua, Yakut and Belarusian (Latin) show their names instead of "Unknown", Afrikaans and Albanian no longer show a translator's note, and Lao, Galician and Dutch have their English names ([#84](https://github.com/robotlog/YourTune/pull/84)).
+- Synced Lyrics: lines with a timestamp for each word keep their full text. Apostrophes, punctuation and non-Latin letters were cut off ([#86](https://github.com/robotlog/YourTune/pull/86)).
 
 #### v1.5.1
 

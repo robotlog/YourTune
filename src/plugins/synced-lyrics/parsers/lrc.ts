@@ -21,7 +21,7 @@ const tagRegex = /^\[(?<tag>\w+):\s*(?<value>.+?)\s*\]$/;
 const timestampRegex = /^\[(?<minutes>\d+):(?<seconds>\d+)\.(?<centiseconds>\d+)\]/m;
 
 // prettier-ignore
-const wordRegex = /<(?<minutes>\d+):(?<seconds>\d+)\.(?<centiseconds>\d+)> *(?<word>\w+)/g;
+const wordRegex = /<(?<minutes>\d+):(?<seconds>\d+)\.(?<centiseconds>\d+)>/g;
 
 export const LRC = {
   parse: (text: string): LRC => {
@@ -71,19 +71,22 @@ export const LRC = {
       }
 
       let text = line.trim();
-      const words = Array.from(text.matchAll(wordRegex), ({ groups }) => {
-        const { minutes, seconds, centiseconds, word } = groups!;
+      const matches = Array.from(text.matchAll(wordRegex));
+      const words = matches.flatMap(({ groups, index, 0: tag }, i) => {
+        const { minutes, seconds, centiseconds } = groups!;
+        const word = text.slice(index + tag.length, matches[i + 1]?.index).trim();
+        if (!word) return [];
         const milliseconds = centiseconds.padEnd(3, '0');
         const timeInMs =
           ((parseInt(minutes) * 60) * 1000) +
           (parseInt(seconds) * 1000) +
           parseInt(milliseconds);
 
-        return { timeInMs, word };
+        return [{ timeInMs, word }];
       });
 
-      if (words.length) {
-        text = words.map(({ word }) => word).join(' ');
+      if (matches.length) {
+        text = text.replace(wordRegex, '').replace(/\s+/g, ' ').trim();
       }
 
       for (const { time, timeInMs } of timestamps) {
@@ -99,10 +102,14 @@ export const LRC = {
 
     lrc.lines.sort(({ timeInMs: timeA }, { timeInMs: timeB }) => timeA - timeB);
 
+    const adjustedWords = new Set<LRCLine['words']>();
     for (const line of lrc.lines) {
       line.timeInMs += offset;
-      for (const word of line.words) {
-        word.timeInMs += offset;
+      if (!adjustedWords.has(line.words)) {
+        for (const word of line.words) {
+          word.timeInMs += offset;
+        }
+        adjustedWords.add(line.words);
       }
     }
 

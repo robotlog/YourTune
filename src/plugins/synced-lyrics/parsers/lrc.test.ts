@@ -156,3 +156,53 @@ test('offset moves every line and word before the durations', () => {
   expect(first.words.map((word) => word.timeInMs)).toEqual([1500, 2000]);
   expect(second.timeInMs).toBe(3500);
 });
+
+test('enhanced lyrics preserve text between timestamps', () => {
+  const cases = [
+    { input: "<00:10.00> I <00:10.20> don't <00:10.50> know,", text: "I don't know,", words: [
+      { timeInMs: 10000, word: 'I' }, { timeInMs: 10200, word: "don't" }, { timeInMs: 10500, word: 'know,' },
+    ] },
+    { input: '<00:10.00> şarkı <00:10.20> söylüyorum <00:10.50> güzel', text: 'şarkı söylüyorum güzel', words: [
+      { timeInMs: 10000, word: 'şarkı' }, { timeInMs: 10200, word: 'söylüyorum' }, { timeInMs: 10500, word: 'güzel' },
+    ] },
+    { input: '<00:10.00> Привет <00:10.20> мир', text: 'Привет мир', words: [
+      { timeInMs: 10000, word: 'Привет' }, { timeInMs: 10200, word: 'мир' },
+    ] },
+    { input: '<00:10.00>君<00:10.20>の', text: '君の', words: [
+      { timeInMs: 10000, word: '君' }, { timeInMs: 10200, word: 'の' },
+    ] },
+    { input: '<00:10.00>so<00:10.20>me', text: 'some', words: [
+      { timeInMs: 10000, word: 'so' }, { timeInMs: 10200, word: 'me' },
+    ] },
+    { input: 'Before <00:10.00>several words <00:10.20>after', text: 'Before several words after', words: [
+      { timeInMs: 10000, word: 'several words' }, { timeInMs: 10200, word: 'after' },
+    ] },
+    { input: '<00:10.00> know <00:11.00>', text: 'know', words: [
+      { timeInMs: 10000, word: 'know' },
+    ] },
+    { input: '<00:10.00> <00:11.00>', text: '', words: [] },
+  ];
+
+  for (const { input, text, words } of cases) {
+    const line = LRC.parse(`[00:00.00] ${input}`).lines[0];
+    expect(line.words, input).toEqual(words);
+    expect(line.text, input).toBe(text);
+  }
+});
+
+test('ordinary angle brackets and untagged spacing remain unchanged', () => {
+  for (const text of ['I <3 you', 'one  < two']) {
+    const line = LRC.parse(`[00:00.00] ${text}`).lines[0];
+    expect(line.text).toBe(text);
+    expect(line.words).toEqual([]);
+  }
+});
+
+test('offset applies once to shared words on multi-timestamp lines', () => {
+  const lrc = LRC.parse('[offset:500]\n[00:01.00][00:03.00]<00:01.00>One <00:01.50>two');
+  const [, first, second] = lrc.lines;
+  expect(first.timeInMs).toBe(1500);
+  expect(second.timeInMs).toBe(3500);
+  expect(first.words).toBe(second.words);
+  expect(first.words).toEqual([{ timeInMs: 1500, word: 'One' }, { timeInMs: 2000, word: 'two' }]);
+});

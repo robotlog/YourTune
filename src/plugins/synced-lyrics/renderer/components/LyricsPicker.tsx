@@ -135,7 +135,9 @@ const LRCLibVersions = (props: {
         <input
           aria-label={t('plugins.synced-lyrics.lrclib.query')}
           maxlength={200}
-          ref={input}
+          ref={(element) => {
+            input = element;
+          }}
           required
           type="search"
           value={`${props.song.title} ${props.song.artist}`.trim().slice(0, 200)}
@@ -364,7 +366,9 @@ export const LyricsPicker = (props: {
   return (
     <div class="lyrics-picker" ref={props.setStickRef}>
       <div class="lyrics-picker-left">
-        <mdui-button-icon ref={previousButton}>
+        <mdui-button-icon ref={(element: HTMLElement) => {
+          previousButton = element;
+        }}>
           <LitElementWrapper
             elementClass={IconChevronLeft}
             props={{
@@ -526,7 +530,9 @@ export const LyricsPicker = (props: {
               on:keypress={stopPropagation}
               on:keyup={stopPropagation}
               onClick={toggleVersions}
-              ref={versionsButton}
+              ref={(element) => {
+                versionsButton = element;
+              }}
               type="button"
             >
               {t('plugins.synced-lyrics.lrclib.versions')}
@@ -541,7 +547,9 @@ export const LyricsPicker = (props: {
         on:keydown={stopVersionShortcuts}
         on:keypress={stopPropagation}
         on:keyup={stopPropagation}
-        ref={versionsPanel}
+        ref={(element) => {
+          versionsPanel = element;
+        }}
       >
         <Show keyed when={versionsSong()}>
           {(song) => (

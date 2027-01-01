@@ -6,6 +6,10 @@ The history from before YourTune is in [pear-desktop's changelog](https://github
 
 #### Unreleased
 
+Features:
+
+- Tray: Like and Dislike entries for the current song, by @i-stadnyk ([pear-desktop#4903](https://github.com/pear-devs/pear-desktop/pull/4903)).
+
 Fixes:
 
 - Synced Lyrics: the lyrics search cache keeps at most 50 songs, never dropping the current song or a search still in flight ([#68](https://github.com/robotlog/YourTune/pull/68)).

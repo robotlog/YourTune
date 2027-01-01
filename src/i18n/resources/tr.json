@@ -203,6 +203,8 @@
       }
     },
     "tray": {
+      "dislike": "Beğenme",
+      "like": "Beğen",
       "next": "Sonraki",
       "play-pause": "Oynat/Durdur",
       "previous": "Önceki",

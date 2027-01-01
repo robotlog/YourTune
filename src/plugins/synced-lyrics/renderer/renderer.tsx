@@ -17,9 +17,10 @@ import {
   PlainLyrics,
 } from './components';
 import { LyricsPicker } from './components/LyricsPicker';
+import { lineStatus, lyricsTime, scrollLineIndex } from './offset';
 import { reactiveOwner } from './reactive-root';
 import { scrollToCurrentLine } from './scroll';
-import { currentLyrics } from './store';
+import { currentLyrics, currentOffset } from './store';
 import { selectors } from './utils';
 
 import type { LineLyrics, SyncedLyricsPluginConfig } from '../types';
@@ -149,6 +150,7 @@ type LyricsRendererChild =
 const lyricsPicker: LyricsRendererChild = { kind: 'LyricsPicker' };
 
 export const [currentTime, setCurrentTime] = createSignal<number>(-1);
+export const correctedTime = () => lyricsTime(currentTime(), currentOffset());
 export const LyricsRenderer = () => {
   const [scroller, setScroller] = createSignal<VirtualizerHandle>();
   const [stickyRef, setStickRef] = createSignal<HTMLElement | null>(null);
@@ -248,17 +250,15 @@ export const LyricsRenderer = () => {
     ('previous' | 'current' | 'upcoming')[]
   >([]);
   createEffect(() => {
-    const time = currentTime();
+    const time = correctedTime();
     const data = currentLyrics()?.data;
 
     if (!data || !data.lines) return setStatuses([]);
 
     const previous = untrack(statuses);
-    const current = data.lines.map((line) => {
-      if (line.timeInMs >= time) return 'upcoming';
-      if (time - line.timeInMs >= line.duration) return 'previous';
-      return 'current';
-    });
+    const current = data.lines.map((line) =>
+      lineStatus(time, line.timeInMs, line.duration),
+    );
 
     if (previous.length !== current.length) return setStatuses(current);
     if (previous.every((status, idx) => status === current[idx])) return;
@@ -269,8 +269,8 @@ export const LyricsRenderer = () => {
 
   const [currentIndex, setCurrentIndex] = createSignal(0);
   createEffect(() => {
-    const index = statuses().findIndex((status) => status === 'current');
-    if (index === -1) return;
+    const index = scrollLineIndex(statuses());
+    if (index === undefined) return;
     setCurrentIndex(index);
   });
 

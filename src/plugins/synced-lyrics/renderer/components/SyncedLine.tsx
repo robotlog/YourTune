@@ -4,7 +4,9 @@ import { type VirtualizerHandle } from 'virtua/solid';
 import { type LineLyrics } from '@/plugins/synced-lyrics/types';
 
 import { _ytAPI } from '..';
-import { config, currentTime } from '../renderer';
+import { seekTime } from '../offset';
+import { config, correctedTime } from '../renderer';
+import { currentOffset } from '../store';
 import {
   canonicalize,
   convertChineseCharacter,
@@ -27,7 +29,7 @@ const EmptyLine = (props: SyncedLineProps) => {
   });
 
   const index = createMemo(() => {
-    const progress = currentTime() - props.line.timeInMs;
+    const progress = correctedTime() - props.line.timeInMs;
     const total = props.line.duration;
 
     const percentage = Math.min(1, progress / total);
@@ -38,7 +40,7 @@ const EmptyLine = (props: SyncedLineProps) => {
     <div
       class={`synced-line ${props.status}`}
       onClick={() => {
-        _ytAPI?.seekTo((props.line.timeInMs + 10) / 1000);
+        _ytAPI?.seekTo(Math.max(0, (seekTime(props.line.timeInMs, currentOffset()) + 10) / 1000));
       }}
     >
       <div class="description ytmusic-description-shelf-renderer" dir="auto">
@@ -110,7 +112,7 @@ export const SyncedLine = (props: SyncedLineProps) => {
       <div
         class={`synced-line ${props.status}`}
         onClick={() => {
-          _ytAPI?.seekTo((props.line.timeInMs + 10) / 1000);
+          _ytAPI?.seekTo(Math.max(0, (seekTime(props.line.timeInMs, currentOffset()) + 10) / 1000));
         }}
       >
         <div class="description ytmusic-description-shelf-renderer" dir="auto">

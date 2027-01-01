@@ -1,8 +1,9 @@
-import { createMemo, runWithOwner } from 'solid-js';
+import { createMemo, createSignal, runWithOwner } from 'solid-js';
 import { createStore } from 'solid-js/store';
 
 import { getSongInfo } from '@/providers/song-info-front';
 
+import { offsetKey, readOffset, saveOffset } from './offset';
 import { pruneCache, touchCache } from './prune-cache';
 import { reactiveOwner } from './reactive-root';
 
@@ -46,6 +47,22 @@ export const currentLyrics = runWithOwner(reactiveOwner, () =>
   }),
 )!;
 
+const [videoId, setVideoId] = createSignal('');
+const [offsetRevision, setOffsetRevision] = createSignal(0);
+export const currentOffset = runWithOwner(reactiveOwner, () =>
+  createMemo(() => {
+    offsetRevision();
+    const id = videoId();
+    return id ? readOffset(localStorage.getItem(offsetKey(id, lyricsStore.provider))) : 0;
+  }),
+)!;
+export const setCurrentOffset = (offset: number) => {
+  const id = videoId();
+  if (!id) return;
+  saveOffset(localStorage, offsetKey(id, lyricsStore.provider), offset);
+  setOffsetRevision((revision) => revision + 1);
+};
+
 type VideoId = string;
 
 type SearchCacheData = Record<ProviderName, ProviderState>;
@@ -58,6 +75,7 @@ interface SearchCache {
 const MAX_CACHED_SONGS = 50;
 const searchCache = new Map<VideoId, SearchCache>();
 export const fetchLyrics = (info: SongInfo) => {
+  if (getSongInfo().videoId === info.videoId) setVideoId(info.videoId);
   if (searchCache.has(info.videoId)) {
     const cache = searchCache.get(info.videoId)!;
     touchCache(searchCache, info.videoId);

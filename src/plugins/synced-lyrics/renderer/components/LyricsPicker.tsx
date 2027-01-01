@@ -23,6 +23,7 @@ import {
 } from 'solid-js';
 import * as z from 'zod';
 
+import { t } from '@/i18n';
 import { showToast } from '@/plugins/utils/renderer';
 import { getSongInfo } from '@/providers/song-info-front';
 import { LitElementWrapper } from '@/solit';
@@ -35,9 +36,10 @@ import {
   type ProviderState,
 } from '../../providers';
 import { _ytAPI } from '../index';
+import { stepOffset } from '../offset';
 import { reactiveOwner } from '../reactive-root';
 import { config } from '../renderer';
-import { currentLyrics, lyricsStore, setLyricsStore } from '../store';
+import { currentLyrics, currentOffset, lyricsStore, setCurrentOffset, setLyricsStore } from '../store';
 
 import type { PlayerAPIEvents } from '@/types/player-api-events';
 import type { AppElement } from '@/types/queue';
@@ -363,6 +365,22 @@ export const LyricsPicker = (props: {
           </mdui-button-icon>
         </Show>
       </div>
+      <Show when={currentLyrics().state === 'done' && currentLyrics().data?.lines?.length}>
+        <div
+          class="lyrics-picker-offset"
+          on:keydown={(event) => {
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' '].includes(event.key)) {
+              event.stopPropagation();
+            }
+          }}
+        >
+          <button aria-label={t('plugins.synced-lyrics.offset.earlier')} onClick={() => setCurrentOffset(stepOffset(currentOffset(), -1))} title={t('plugins.synced-lyrics.offset.earlier')} type="button">−</button>
+          <button aria-label={t('plugins.synced-lyrics.offset.reset')} onClick={() => setCurrentOffset(0)} title={t('plugins.synced-lyrics.offset.reset')} type="button">
+            {currentOffset() > 0 ? '+' : ''}{currentOffset() === 0 ? '0' : (currentOffset() / 1000).toFixed(1)} s
+          </button>
+          <button aria-label={t('plugins.synced-lyrics.offset.later')} onClick={() => setCurrentOffset(stepOffset(currentOffset(), 1))} title={t('plugins.synced-lyrics.offset.later')} type="button">+</button>
+        </div>
+      </Show>
     </div>
   );
 };

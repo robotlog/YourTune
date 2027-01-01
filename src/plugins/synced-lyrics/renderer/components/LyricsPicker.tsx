@@ -374,11 +374,11 @@ export const LyricsPicker = (props: {
             }
           }}
         >
-          <button aria-label={t('plugins.synced-lyrics.offset.earlier')} title={t('plugins.synced-lyrics.offset.earlier')} type="button" onClick={() => setCurrentOffset(stepOffset(currentOffset(), -1))}>−</button>
-          <button aria-label={t('plugins.synced-lyrics.offset.reset')} title={t('plugins.synced-lyrics.offset.reset')} type="button" onClick={() => setCurrentOffset(0)}>
+          <button aria-label={t('plugins.synced-lyrics.offset.earlier')} onClick={() => setCurrentOffset(stepOffset(currentOffset(), -1))} title={t('plugins.synced-lyrics.offset.earlier')} type="button">−</button>
+          <button aria-label={t('plugins.synced-lyrics.offset.reset')} onClick={() => setCurrentOffset(0)} title={t('plugins.synced-lyrics.offset.reset')} type="button">
             {currentOffset() > 0 ? '+' : ''}{currentOffset() === 0 ? '0' : (currentOffset() / 1000).toFixed(1)} s
           </button>
-          <button aria-label={t('plugins.synced-lyrics.offset.later')} title={t('plugins.synced-lyrics.offset.later')} type="button" onClick={() => setCurrentOffset(stepOffset(currentOffset(), 1))}>+</button>
+          <button aria-label={t('plugins.synced-lyrics.offset.later')} onClick={() => setCurrentOffset(stepOffset(currentOffset(), 1))} title={t('plugins.synced-lyrics.offset.later')} type="button">+</button>
         </div>
       </Show>
     </div>

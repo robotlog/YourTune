@@ -108,7 +108,8 @@ const setup = ({
     requests.push({ input, init });
     if (!(input instanceof Request)) {
       if (!String(input).startsWith('/youtubei/v1/browse?')) return original;
-      const body = JSON.parse(String(init?.body)) as unknown;
+      if (typeof init?.body !== 'string') throw new Error('Expected a JSON browse body');
+      const body: unknown = JSON.parse(init.body);
       lookups.push(body);
       return lookup(init);
     }
@@ -154,7 +155,7 @@ test('substitutes only the id in a gzipped release player request', async () => 
 test('removes the play abort listener without aborting a successful substitute', async () => {
   const { plays } = setup();
   const request = player();
-  const combine = AbortSignal.any;
+  const combine = AbortSignal.any.bind(AbortSignal);
   const observe = (signals: Parameters<typeof combine>[0]) => {
     const signal = combine(signals);
     return {
@@ -287,7 +288,7 @@ for (const phase of ['headers', 'body']) {
         started.resolve(signal);
         if (phase === 'headers') {
           return new Promise<Response>((_resolve, reject) => {
-            signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+            signal.addEventListener('abort', () => reject(new Error('Browse aborted')), { once: true });
           });
         }
         return new Response(new ReadableStream({

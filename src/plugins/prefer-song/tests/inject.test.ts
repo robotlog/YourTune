@@ -140,44 +140,114 @@ const setup = ({
   return { lookups, requests, plays, original, next };
 };
 
-const setupPlayback = () => {
+const cover = 'https://example.test/cover.jpg';
+const artworkProperty = '--prefer-song-artwork';
+
+const setupPlayback = (rows = [row()]) => {
   const window = new Window();
   const { document } = window;
   const player = document.createElement('ytmusic-player');
   player.setAttribute('video-mode', '');
   document.body.append(player);
-  const { plays } = setup({ document });
+  const { plays } = setup({ document, lookup: () => browse(rows) });
   let playingId = originalId;
+  let responseId = originalId;
+  let artwork: string | null = null;
   const api = Object.assign(document.createElement('div'), {
     id: 'movie_player',
     getVideoData: () => ({ video_id: playingId }),
+    getPlayerResponse: () => ({
+      videoDetails: {
+        videoId: responseId,
+        thumbnail: artwork === null ? undefined : {
+          thumbnails: [{ url: 'https://example.test/small.jpg' }, { url: artwork }],
+        },
+      },
+    }),
   });
   document.body.append(api);
-  const play = (id: string) => {
+  const play = (id: string, url: string | null = cover, videoId = id) => {
     playingId = id;
+    responseId = videoId;
+    artwork = url;
     document.dispatchEvent(new window.Event('videodatachange'));
   };
   return { window, player, api, play, plays };
 };
 
-test('shows artwork when the swapped id starts playing, then clears it on the next track', async () => {
-  const { window, player: element, play, plays } = setupPlayback();
+test('shows artwork for consecutive swapped tracks, then clears it on a normal track', async () => {
+  const secondId = 'studio-id-B';
+  const secondCover = 'https://example.test/cover(2).jpg';
+  const { window, player: element, play, plays } = setupPlayback([
+    row(), row(secondId, otherSetId),
+  ]);
   try {
     play(originalId);
     await fetch(player());
     expect(plays.map(({ body }) => body.videoId)).toEqual([studioId]);
     expect(element.hasAttribute('prefer-song')).toBe(false);
+    expect(element.style.getPropertyValue(artworkProperty)).toBe('');
     play(studioId);
     expect(element.hasAttribute('prefer-song')).toBe(true);
     expect(element.hasAttribute('video-mode')).toBe(true);
+    expect(element.style.getPropertyValue(artworkProperty)).toBe(`url("${cover}")`);
+
+    await fetch(player({ ...playerBody, params: params(otherSetId) }));
+    expect(element.style.getPropertyValue(artworkProperty)).toBe(`url("${cover}")`);
+    play(secondId, secondCover);
+    expect(element.style.getPropertyValue(artworkProperty)).toBe(`url("${secondCover}")`);
+
     await fetch(player({ ...playerBody, playlistId: 'outside-release' }));
     play(originalId);
     expect(element.hasAttribute('prefer-song')).toBe(false);
     expect(element.hasAttribute('video-mode')).toBe(true);
+    expect(element.style.getPropertyValue(artworkProperty)).toBe('');
   } finally {
     await window.happyDOM.close();
   }
 });
+
+test('ignores stale artwork until the player response matches the playing id', async () => {
+  const secondId = 'studio-id-B';
+  const secondCover = 'https://example.test/cover-b.jpg';
+  const { window, player: element, play } = setupPlayback([
+    row(), row(secondId, otherSetId),
+  ]);
+  try {
+    await fetch(player());
+    play(studioId);
+    expect(element.style.getPropertyValue(artworkProperty)).toBe(`url("${cover}")`);
+
+    await fetch(player({ ...playerBody, params: params(otherSetId) }));
+    play(secondId, cover, studioId);
+    expect(element.hasAttribute('prefer-song')).toBe(true);
+    expect(element.style.getPropertyValue(artworkProperty)).toBe('');
+
+    play(secondId, secondCover);
+    expect(element.style.getPropertyValue(artworkProperty)).toBe(`url("${secondCover}")`);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
+
+for (const { name, url } of [
+  { name: 'missing', url: null },
+  { name: 'not HTTPS', url: 'http://example.test/cover.jpg' },
+]) {
+  test(`clears the artwork override when the thumbnail is ${name}`, async () => {
+    const { window, player: element, play } = setupPlayback();
+    try {
+      await fetch(player());
+      play(studioId);
+      expect(element.style.getPropertyValue(artworkProperty)).toBe(`url("${cover}")`);
+      play(studioId, url);
+      expect(element.hasAttribute('prefer-song')).toBe(true);
+      expect(element.style.getPropertyValue(artworkProperty)).toBe('');
+    } finally {
+      await window.happyDOM.close();
+    }
+  });
+}
 
 test('does not mark a directly requested studio id that has never been swapped', async () => {
   const { window, player: element, play } = setupPlayback();
@@ -213,13 +283,16 @@ test('stopping clears artwork mode and removes the playback listener', async () 
     play(studioId);
     expect(element.hasAttribute('prefer-song')).toBe(true);
     expect(readVideoData.mock.callCount()).toBe(1);
+    expect(element.style.getPropertyValue(artworkProperty)).toBe(`url("${cover}")`);
 
     installPreferSong(false);
     expect(element.hasAttribute('prefer-song')).toBe(false);
     expect(element.hasAttribute('video-mode')).toBe(true);
+    expect(element.style.getPropertyValue(artworkProperty)).toBe('');
     play(studioId);
     expect(readVideoData.mock.callCount()).toBe(1);
     expect(element.hasAttribute('prefer-song')).toBe(false);
+    expect(element.style.getPropertyValue(artworkProperty)).toBe('');
   } finally {
     await window.happyDOM.close();
   }

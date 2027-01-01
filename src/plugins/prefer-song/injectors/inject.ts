@@ -25,10 +25,13 @@ export function installPreferSong(enabled = true) {
   const page = window as Window & {
     yourTunePreferSong?: { controller: AbortController; swappedIds: Set<string> };
   };
+  const artworkProperty = '--prefer-song-artwork';
   const installed = page.yourTunePreferSong;
   if (!enabled) {
     installed?.controller.abort();
-    document.querySelector('ytmusic-player')?.removeAttribute('prefer-song');
+    const player = document.querySelector<HTMLElement>('ytmusic-player');
+    player?.removeAttribute('prefer-song');
+    player?.style.removeProperty(artworkProperty);
     return;
   }
   if (installed && !installed.controller.signal.aborted) return;
@@ -37,9 +40,24 @@ export function installPreferSong(enabled = true) {
   page.yourTunePreferSong = { controller, swappedIds };
   // The song-info provider forwards the player event, even on gapless changes.
   document.addEventListener('videodatachange', () => {
-    const api = document.querySelector<Element & Pick<MusicPlayer, 'getVideoData'>>('#movie_player');
+    const player = document.querySelector<HTMLElement>('ytmusic-player');
+    if (!player) return;
+    const api = document.querySelector<
+      Element & Pick<MusicPlayer, 'getVideoData' | 'getPlayerResponse'>
+    >('#movie_player');
     const id = api?.getVideoData()?.video_id;
-    document.querySelector('ytmusic-player')?.toggleAttribute('prefer-song', !!id && swappedIds.has(id));
+    const swapped = !!id && swappedIds.has(id);
+    player.toggleAttribute('prefer-song', swapped);
+    const details = swapped ? api?.getPlayerResponse()?.videoDetails : undefined;
+    const url = details && details.videoId === id
+      ? details.thumbnail?.thumbnails?.at(-1)?.url
+      : undefined;
+    const artwork = typeof url === 'string' ? URL.parse(url) : null;
+    if (artwork?.protocol === 'https:') {
+      player.style.setProperty(artworkProperty, `url(${JSON.stringify(artwork.href)})`);
+    } else {
+      player.style.removeProperty(artworkProperty);
+    }
   }, { signal: controller.signal });
   if (installed) return;
 

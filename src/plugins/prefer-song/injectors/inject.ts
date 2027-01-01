@@ -1,3 +1,5 @@
+import type { MusicPlayer } from '@/types/music-player';
+
 interface WatchNavigation {
   watchEndpoint?: {
     watchEndpointMusicSupportedConfigs?: {
@@ -20,14 +22,25 @@ interface ReleaseRow {
 
 // Injected as source in the page; keep all runtime dependencies inside.
 export function installPreferSong(enabled = true) {
-  const page = window as Window & { yourTunePreferSong?: AbortController };
+  const page = window as Window & {
+    yourTunePreferSong?: { controller: AbortController; swappedIds: Set<string> };
+  };
   const installed = page.yourTunePreferSong;
   if (!enabled) {
-    installed?.abort();
+    installed?.controller.abort();
+    document.querySelector('ytmusic-player')?.removeAttribute('prefer-song');
     return;
   }
-  if (installed && !installed.signal.aborted) return;
-  page.yourTunePreferSong = new AbortController();
+  if (installed && !installed.controller.signal.aborted) return;
+  const controller = new AbortController();
+  const swappedIds = new Set<string>();
+  page.yourTunePreferSong = { controller, swappedIds };
+  // The song-info provider forwards the player event, even on gapless changes.
+  document.addEventListener('videodatachange', () => {
+    const api = document.querySelector<Element & Pick<MusicPlayer, 'getVideoData'>>('#movie_player');
+    const id = api?.getVideoData()?.video_id;
+    document.querySelector('ytmusic-player')?.toggleAttribute('prefer-song', !!id && swappedIds.has(id));
+  }, { signal: controller.signal });
   if (installed) return;
 
   const originalFetch = window.fetch.bind(window);
@@ -127,11 +140,12 @@ export function installPreferSong(enabled = true) {
       data?.playabilityStatus?.status === 'OK' &&
       data.videoDetails?.videoId === song &&
       data.videoDetails.musicVideoType === studioType
-    ) ? response : undefined;
+    ) ? { response, song } : undefined;
   };
 
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const active = page.yourTunePreferSong!.signal;
+    const { controller, swappedIds } = page.yourTunePreferSong!;
+    const active = controller.signal;
     if (active.aborted || !(input instanceof Request) || init !== undefined) {
       return originalFetch(input, init);
     }
@@ -150,12 +164,18 @@ export function installPreferSong(enabled = true) {
     signal.addEventListener('abort', stop, { once: true });
     const timer = setTimeout(() => deadline.abort(), 1500);
     try {
-      const response = await Promise.race([
+      const replacement = await Promise.race([
         stopped,
         substitute(input, signal).catch(() => undefined),
       ]);
       input.signal.throwIfAborted();
-      if (response && !signal.aborted) return response;
+      if (replacement && !signal.aborted) {
+        swappedIds.add(replacement.song);
+        const oldest = swappedIds.values().next().value;
+        // shortcut: keep 100 swapped ids; older cached plays need a new player request to show artwork.
+        if (swappedIds.size > 100 && oldest !== undefined) swappedIds.delete(oldest);
+        return replacement.response;
+      }
       deadline.abort();
       return originalFetch(input);
     } finally {

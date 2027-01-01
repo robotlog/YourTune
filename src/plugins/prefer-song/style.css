@@ -1,0 +1,7 @@
+ytmusic-player[prefer-song] #song-image {
+  display: block !important;
+}
+
+ytmusic-player[prefer-song] #song-video {
+  display: none !important;
+}

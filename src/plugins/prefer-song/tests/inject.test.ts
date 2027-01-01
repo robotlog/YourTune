@@ -2,6 +2,7 @@ import { mock } from 'node:test';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
 import { expect, test } from '@playwright/test';
+import { Window } from 'happy-dom';
 
 import { installPreferSong } from '../injectors/inject';
 
@@ -93,9 +94,11 @@ const playerResult = (videoId = studioId, musicVideoType = atv, status = 'OK') =
 });
 
 const setup = ({
+  document = Object.assign(new EventTarget(), { querySelector: () => null }),
   lookup = () => browse(),
   substitute = (_request, videoId) => Response.json(playerResult(videoId)),
 }: {
+  document?: Window['document'] | (EventTarget & { querySelector: () => null });
   lookup?: (init?: RequestInit) => Response | Promise<Response>;
   substitute?: (request: Request, videoId: string) => Response | Promise<Response>;
 } = {}) => {
@@ -125,6 +128,7 @@ const setup = ({
   };
   Reflect.deleteProperty(globalThis, 'yourTunePreferSong');
   Object.assign(globalThis, {
+    document,
     window: globalThis,
     location: { origin },
     ytcfg: {
@@ -135,6 +139,91 @@ const setup = ({
   installPreferSong();
   return { lookups, requests, plays, original, next };
 };
+
+const setupPlayback = () => {
+  const window = new Window();
+  const { document } = window;
+  const player = document.createElement('ytmusic-player');
+  player.setAttribute('video-mode', '');
+  document.body.append(player);
+  const { plays } = setup({ document });
+  let playingId = originalId;
+  const api = Object.assign(document.createElement('div'), {
+    id: 'movie_player',
+    getVideoData: () => ({ video_id: playingId }),
+  });
+  document.body.append(api);
+  const play = (id: string) => {
+    playingId = id;
+    document.dispatchEvent(new window.Event('videodatachange'));
+  };
+  return { window, player, api, play, plays };
+};
+
+test('shows artwork when the swapped id starts playing, then clears it on the next track', async () => {
+  const { window, player: element, play, plays } = setupPlayback();
+  try {
+    play(originalId);
+    await fetch(player());
+    expect(plays.map(({ body }) => body.videoId)).toEqual([studioId]);
+    expect(element.hasAttribute('prefer-song')).toBe(false);
+    play(studioId);
+    expect(element.hasAttribute('prefer-song')).toBe(true);
+    expect(element.hasAttribute('video-mode')).toBe(true);
+    await fetch(player({ ...playerBody, playlistId: 'outside-release' }));
+    play(originalId);
+    expect(element.hasAttribute('prefer-song')).toBe(false);
+    expect(element.hasAttribute('video-mode')).toBe(true);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
+
+test('does not mark a directly requested studio id that has never been swapped', async () => {
+  const { window, player: element, play } = setupPlayback();
+  try {
+    await fetch(player({ ...playerBody, videoId: studioId }));
+    play(studioId);
+    expect(element.hasAttribute('prefer-song')).toBe(false);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
+
+test('a request for the playing studio id does not clear artwork on videodatachange', async () => {
+  const { window, player: element, play } = setupPlayback();
+  try {
+    await fetch(player());
+    play(studioId);
+    expect(element.hasAttribute('prefer-song')).toBe(true);
+
+    await fetch(player({ ...playerBody, playlistId: 'outside-release', videoId: studioId }));
+    play(studioId);
+    expect(element.hasAttribute('prefer-song')).toBe(true);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
+
+test('stopping clears artwork mode and removes the playback listener', async () => {
+  const { window, player: element, api, play } = setupPlayback();
+  const readVideoData = mock.method(api, 'getVideoData');
+  try {
+    await fetch(player());
+    play(studioId);
+    expect(element.hasAttribute('prefer-song')).toBe(true);
+    expect(readVideoData.mock.callCount()).toBe(1);
+
+    installPreferSong(false);
+    expect(element.hasAttribute('prefer-song')).toBe(false);
+    expect(element.hasAttribute('video-mode')).toBe(true);
+    play(studioId);
+    expect(readVideoData.mock.callCount()).toBe(1);
+    expect(element.hasAttribute('prefer-song')).toBe(false);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
 
 test('substitutes only the id in a gzipped release player request', async () => {
   const studio = Response.json(playerResult());

@@ -5,3 +5,7 @@ ytmusic-player[prefer-song] #song-image {
 ytmusic-player[prefer-song] #song-video {
   display: none !important;
 }
+
+ytmusic-player[prefer-song] #song-image img {
+  content: var(--prefer-song-artwork, normal);
+}

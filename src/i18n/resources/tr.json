@@ -766,6 +766,10 @@
         }
       }
     },
+    "prefer-song": {
+      "description": "Albümlerde, EP’lerde ve single’larda varsa klip sesi yerine stüdyo kaydını çalar",
+      "name": "Şarkı Sürümünü Tercih Et"
+    },
     "quality-changer": {
       "backend": {
         "dialog": {

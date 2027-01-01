@@ -219,6 +219,7 @@ export default createPlugin<
       // video already plays the next song.
       let transitionAudio: HTMLAudioElement | undefined;
       let transitionVideoID: string | undefined;
+      let transitionMatched = false;
       let currentVideoID: string | undefined;
       // The end trigger moved the old song to the transition audio and
       // skipped to the next song; the navigation it causes finishes the handover
@@ -302,6 +303,11 @@ export default createPlugin<
         transitionAudio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA &&
         Number.isFinite(transitionAudio.duration);
 
+      // shortcut: navigation preloads before the player updates its id; don't
+      // hand over to a different recording until preloading supports that id.
+      const isPlayingTransitionRecording = () =>
+        transitionVideoID === api.getVideoData()?.video_id;
+
       // Song time comes from the player API: YouTube Music can append the
       // next song to the same <video> buffer, and then the element's
       // currentTime and duration span songs
@@ -357,6 +363,7 @@ export default createPlugin<
         audio.src = url;
         transitionAudio = audio;
         transitionVideoID = videoID;
+        transitionMatched = isPlayingTransitionRecording();
         syncTransitionAudio();
       };
 
@@ -374,7 +381,7 @@ export default createPlugin<
         const startGain = gain;
         const start = Date.now();
         const step = () => {
-          if (!canCrossfadeAutomatically(video)) {
+          if (!canCrossfadeAutomatically(video) || !isPlayingTransitionRecording()) {
             handedOver = false;
             audio.volume = 0;
             videoGain.volume = interruptedFadeIn ? 1 : startGain;
@@ -411,8 +418,8 @@ export default createPlugin<
           clearTimeout(handoverTimeout);
           handedOver = false;
           fadeOut(previous!);
-        } else if (previous && isReadyToCrossfade()) {
-          // Manual skip: the video has already switched, so hand over at once
+        } else if (previous && transitionMatched && isReadyToCrossfade()) {
+          // On manual skip the player may already report the incoming song.
           previous.playbackRate = video.playbackRate;
           previous.volume = targetVolume * gain;
           videoFader?.stop();
@@ -423,6 +430,7 @@ export default createPlugin<
           unload(previous);
         }
         transitionAudio = undefined;
+        transitionMatched = false;
         currentVideoID = videoID;
         loadTransitionAudio(videoID).catch(() => {});
       };
@@ -436,12 +444,17 @@ export default createPlugin<
 
       video.addEventListener('timeupdate', () => {
         if (handedOver) return;
+        if (transitionAudio) transitionMatched = isPlayingTransitionRecording();
         syncTransitionAudio();
         // The new song started without a `play` event: don't stay silent
         if (gain === 0 && !videoFader && !video.paused) fadeInVideo();
 
         const before = this.config?.secondsBeforeEnd ?? 0;
-        if (!canCrossfadeAutomatically(video) || !isReadyToCrossfade()) return;
+        if (
+          !canCrossfadeAutomatically(video) ||
+          !isReadyToCrossfade() ||
+          !transitionMatched
+        ) return;
         // Length from the same song's stream: `getDuration()` is sometimes
         // short right after a natural transition
         const length = transitionAudio!.duration;

@@ -844,6 +844,10 @@
         }
       }
     },
+    "prefer-song": {
+      "description": "Play the studio recording instead of the music video audio on albums, EPs and singles when available",
+      "name": "Prefer Song"
+    },
     "quality-changer": {
       "backend": {
         "dialog": {

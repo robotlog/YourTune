@@ -1011,6 +1011,7 @@
       "description": "Pauses playback after a chosen amount of time",
       "menu": {
         "cancel": "Cancel timer",
+        "end-of-song": "End of this song",
         "inactive": "No timer running",
         "minutes": "{{minutes}} minutes",
         "stops-at": "Stops at {{time}}"

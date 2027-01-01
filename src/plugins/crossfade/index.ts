@@ -12,6 +12,8 @@ import { createPlugin, LoggerPrefix } from '@/utils';
 
 import { type VolumeControl, VolumeFader } from './fader';
 
+import { canCrossfadeAutomatically } from '../sleep-timer/renderer';
+
 import type { RendererContext } from '@/types/contexts';
 import type { BrowserWindow } from 'electron';
 
@@ -365,12 +367,19 @@ export default createPlugin<
       const handOver = () => {
         const audio = transitionAudio!;
         handedOver = true;
+        const interruptedFadeIn = !!videoFader;
         videoFader?.stop();
         videoFader = undefined;
         audio.playbackRate = video.playbackRate;
         const startGain = gain;
         const start = Date.now();
         const step = () => {
+          if (!canCrossfadeAutomatically(video)) {
+            handedOver = false;
+            audio.volume = 0;
+            videoGain.volume = interruptedFadeIn ? 1 : startGain;
+            return;
+          }
           const progress = Math.min((Date.now() - start) / OVERLAP_MS, 1);
           if (progress < 1) {
             const angle = (progress * Math.PI) / 2;
@@ -432,7 +441,7 @@ export default createPlugin<
         if (gain === 0 && !videoFader && !video.paused) fadeInVideo();
 
         const before = this.config?.secondsBeforeEnd ?? 0;
-        if (!isReadyToCrossfade()) return;
+        if (!canCrossfadeAutomatically(video) || !isReadyToCrossfade()) return;
         // Length from the same song's stream: `getDuration()` is sometimes
         // short right after a natural transition
         const length = transitionAudio!.duration;

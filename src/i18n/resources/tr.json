@@ -925,6 +925,7 @@
       "description": "Seçilen süre sonunda oynatmayı duraklatır",
       "menu": {
         "cancel": "Zamanlayıcıyı iptal et",
+        "end-of-song": "Bu şarkı bitince",
         "inactive": "Çalışan zamanlayıcı yok",
         "minutes": "{{minutes}} dakika",
         "stops-at": "Durma saati: {{time}}"

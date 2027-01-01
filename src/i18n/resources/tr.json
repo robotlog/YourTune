@@ -936,6 +936,11 @@
       "name": "SponsorBlock"
     },
     "synced-lyrics": {
+      "offset": {
+        "earlier": "Şarkı sözlerini erkene al",
+        "later": "Şarkı sözlerini geciktir",
+        "reset": "Şarkı sözü zamanlamasını sıfırla"
+      },
       "description": "LRClib gibi sağlayıcıları kullanarak şarkılara senkronize şarkı sözleri sağlar.",
       "errors": {
         "fetch": "⚠️ \tŞarkı sözleri alınırken bir hata oluştu.\n\tLütfen daha sonra tekrar deneyin.",

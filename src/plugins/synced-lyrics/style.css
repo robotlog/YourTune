@@ -170,12 +170,32 @@
 }
 
 .lyrics-picker {
-  height: 5em;
+  min-height: 5em;
   display: flex;
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-around;
   padding-block: 1em;
+}
+
+.lyrics-picker-offset {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.lyrics-picker-offset button {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 25%;
+  cursor: pointer;
+  padding: 5px 10px;
+}
+
+.lyrics-picker-offset button:hover {
+  background-color: hsla(0, 0%, 100%, 0.1);
 }
 
 .lyrics-picker-content {

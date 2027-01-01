@@ -1,11 +1,11 @@
-import { createEffect, onCleanup, runWithOwner } from 'solid-js';
+import { createEffect, createSignal, onCleanup, runWithOwner } from 'solid-js';
 
 import { createRenderer } from '@/utils';
 import { waitForElement } from '@/utils/wait-for-element';
 
 import { disposeReactiveRoot, reactiveOwner } from './reactive-root';
 import { config, setConfig, setCurrentTime } from './renderer';
-import { currentLyrics, fetchLyrics } from './store';
+import { currentLyrics, currentOffset, fetchLyrics } from './store';
 import { romanize, selectors, tabStates } from './utils';
 
 import type { LyricsRequest, LyricsResponse } from '../lyrics-fetch';
@@ -96,6 +96,20 @@ export const renderer = createRenderer<
     // Guarded by a token so stale async runs are dropped.
     let broadcastToken = 0;
     runWithOwner(reactiveOwner, () => {
+      const [miniLines, setMiniLines] = createSignal<
+        { timeInMs: number; text: string; romaji?: string }[] | null
+      >(null);
+      createEffect(() => {
+        const lines = miniLines();
+        const offset = currentOffset();
+        if (lines) {
+          ctx.ipc.send('synced-lyrics:mini-lyrics', {
+            state: 'lines',
+            offset,
+            lines: lines.map((line) => ({ ...line, timeInMs: line.timeInMs + offset })),
+          });
+        }
+      });
       createEffect(() => {
         const lyrics = currentLyrics();
         const conf = config();
@@ -111,6 +125,7 @@ export const renderer = createRenderer<
           }
         };
 
+        setMiniLines(null);
         if (!lines?.length) {
           if (lyrics?.state === 'fetching') {
             send({ state: 'loading' });
@@ -136,7 +151,7 @@ export const renderer = createRenderer<
 
             out.push({ timeInMs: line.timeInMs, text: line.text, romaji });
           }
-          send({ state: 'lines', lines: out });
+          if (token === broadcastToken) setMiniLines(out);
         };
         enrich();
       });

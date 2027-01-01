@@ -1022,6 +1022,11 @@
       "name": "SponsorBlock"
     },
     "synced-lyrics": {
+      "offset": {
+        "earlier": "Lyrics earlier",
+        "later": "Lyrics later",
+        "reset": "Reset lyrics timing"
+      },
       "description": "Provides synced lyrics to songs, using providers like LRClib.",
       "errors": {
         "fetch": "⚠️\tAn error occurred while fetching the lyrics.\n\tPlease try again later.",

@@ -144,6 +144,7 @@ const pageHtml = `<!DOCTYPE html>
   let duration = 0;
   let elapsedSec = 0;
   let lines = [];
+  let lyricsOffset = 0;
   let activeIdx = -2;
   let lastMinHeight = 0;
   const cssVar = (name, fallback) => {
@@ -200,7 +201,7 @@ const pageHtml = `<!DOCTYPE html>
     const t = elapsedSec * 1000;
     let idx = -1;
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i].timeInMs <= t) idx = i; else break;
+      if (lines[i].timeInMs - (t < 0 ? lyricsOffset : 0) <= t) idx = i; else break;
     }
     if (idx === activeIdx) return;
     activeIdx = idx;
@@ -230,6 +231,7 @@ const pageHtml = `<!DOCTYPE html>
       el.style.display = 'flex';
       if (lyr.state === 'lines' && lyr.lines && lyr.lines.length) {
         lines = lyr.lines;
+        lyricsOffset = lyr.offset || 0;
         buildList();
         render();
       } else {
@@ -299,7 +301,7 @@ const pageHtml = `<!DOCTYPE html>
     const line = e.target.closest('.line');
     if (line) {
       location.href =
-        'minip://seek/' + Math.round(Number(line.dataset.time) / 1000);
+        'minip://seek/' + Math.max(0, Number(line.dataset.time) / 1000);
     }
   });
 </script>

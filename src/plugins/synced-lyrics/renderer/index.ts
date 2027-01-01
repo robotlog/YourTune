@@ -89,7 +89,7 @@ export const renderer = createRenderer<
     setConfig(await ctx.getConfig());
 
     ctx.ipc.on('peard:update-song-info', (info: SongInfo) => {
-      fetchLyrics(info);
+      fetchLyrics(info).catch((error: unknown) => console.error(error));
     });
 
     // Broadcast enriched lyrics (text + romaji) for the mini-player window.

@@ -937,6 +937,16 @@
       "name": "SponsorBlock"
     },
     "synced-lyrics": {
+      "lrclib": {
+        "versions": "Sürümler",
+        "choose": "LRCLib söz sürümünü seç",
+        "query": "LRCLib'de şarkı adı veya sanatçı ara",
+        "search": "Ara",
+        "automatic": "Otomatik",
+        "loading": "Şarkı sözleri aranıyor…",
+        "synced": "Senkronize",
+        "plain": "Zamanlamasız"
+      },
       "offset": {
         "earlier": "Şarkı sözlerini erkene al",
         "later": "Şarkı sözlerini geciktir",

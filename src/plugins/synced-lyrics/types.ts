@@ -35,6 +35,7 @@ export interface LyricResult {
   title: string;
   artists: string[];
 
+  lrclibId?: number;
   lyrics?: string;
   lines?: LineLyrics[];
 }

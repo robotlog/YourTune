@@ -29,7 +29,8 @@ const fetchResults = async (
   fetcher: (url: string, init: RequestInit) => Promise<Response>,
   url: string,
   budget: { waited: number },
-) => {
+  byId: boolean,
+): Promise<LyricsResponse> => {
   for (let attempt = 1; ; attempt++) {
     let failure: unknown;
     let status: number | undefined;
@@ -44,16 +45,18 @@ const fetchResults = async (
         } catch {
           throw new InvalidResponse('Invalid JSON response');
         }
-        if (!Array.isArray(data)) {
+        if (byId ? !data || typeof data !== 'object' || Array.isArray(data) : !Array.isArray(data)) {
           throw new InvalidResponse(
-            `Expected an array, instead got ${typeof data}`,
+            `Expected ${byId ? 'an object' : 'an array'}, instead got ${typeof data}`,
           );
         }
-        return text;
+        return { status: response.status, ok: true, body: text };
       }
 
+      if (byId) status = response.status;
       await response.body?.cancel();
-      status = response.status;
+      status ??= response.status;
+      if (byId && status === 404) return { status, ok: false, body: '' };
       retryAfter = parseRetryAfter(response.headers.get('retry-after'));
       if (!RETRYABLE_STATUSES.has(status)) {
         throw new Error(`bad HTTPStatus(${status})`);
@@ -93,18 +96,22 @@ export async function fetchLRCLib(
   if (!Array.isArray(urls) || urls.length < 1 || urls.length > 3) {
     throw new Error('Invalid LRCLib queries');
   }
+  let byId = false;
   for (const url of urls) {
     const target = new URL(validateLyricsRequest(url).url);
-    if (target.hostname !== 'lrclib.net' || target.pathname !== '/api/search') {
+    byId = urls.length === 1 && /^\/api\/get\/[1-9]\d*$/.test(target.pathname)
+      && !target.search && !target.hash;
+    if (target.hostname !== 'lrclib.net' || (!byId && target.pathname !== '/api/search')) {
       throw new Error('Disallowed LRCLib query');
     }
   }
   const budget = { waited: 0 };
-  let body = '[]';
+  let result: LyricsResponse = { status: 200, ok: true, body: '[]' };
   for (const url of urls) {
-    body = await fetchResults(fetcher, url, budget);
-    const data: unknown = JSON.parse(body);
+    result = await fetchResults(fetcher, url, budget, byId);
+    if (byId) break;
+    const data: unknown = JSON.parse(result.body);
     if (Array.isArray(data) && data.length > 0) break;
   }
-  return { status: 200, ok: true, body };
+  return result;
 }

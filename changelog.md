@@ -11,6 +11,7 @@ Features:
 - Sleep Timer: "End of this song" stops playback when the current song ends ([#88](https://github.com/robotlog/YourTune/pull/88)).
 - Tray: Like and Dislike entries for the current song, by @i-stadnyk ([pear-desktop#4903](https://github.com/pear-devs/pear-desktop/pull/4903)).
 - Synced Lyrics: buttons in the lyrics header move the lyrics earlier or later, saved per song ([#87](https://github.com/robotlog/YourTune/pull/87)).
+- Synced Lyrics: pick another LRCLib result by hand when the automatic one is wrong, saved per song ([#89](https://github.com/robotlog/YourTune/pull/89)).
 
 Fixes:
 

@@ -1023,6 +1023,16 @@
       "name": "SponsorBlock"
     },
     "synced-lyrics": {
+      "lrclib": {
+        "versions": "Versions",
+        "choose": "Choose LRCLib lyrics",
+        "query": "Search LRCLib by title or artist",
+        "search": "Search",
+        "automatic": "Automatic",
+        "loading": "Looking for lyrics…",
+        "synced": "Synced",
+        "plain": "Plain"
+      },
       "offset": {
         "earlier": "Lyrics earlier",
         "later": "Lyrics later",

@@ -18,16 +18,19 @@ import {
   getLoadedRendererPlugin,
   loadAllRendererPlugins,
 } from './loader/renderer';
+import {
+  allowExplicitPlayback,
+  nextTrackFromIpc,
+  togglePlaybackFromIpc,
+} from './plugins/sleep-timer/renderer';
 import { startingPages } from './providers/extracted-data';
 import {
   getLikeStatus,
   getRepeatMode,
   isShuffled,
-  nextTrack,
   previousTrack,
   switchRepeat,
   toggleMute,
-  togglePlay,
   toggleShuffle,
   updateLike,
 } from './providers/player-ui';
@@ -130,19 +133,21 @@ async function onApiLoaded() {
   }
 
   window.ipcRenderer.on('peard:previous-video', () => {
+    allowExplicitPlayback();
     previousTrack();
   });
-  window.ipcRenderer.on('peard:next-video', () => {
-    nextTrack();
+  window.ipcRenderer.on('peard:next-video', (_, source: unknown) => {
+    nextTrackFromIpc(source);
   });
   window.ipcRenderer.on('peard:play', (_) => {
+    allowExplicitPlayback();
     api?.playVideo();
   });
   window.ipcRenderer.on('peard:pause', (_) => {
     api?.pauseVideo();
   });
-  window.ipcRenderer.on('peard:toggle-play', (_) => {
-    togglePlay();
+  window.ipcRenderer.on('peard:toggle-play', () => {
+    togglePlaybackFromIpc();
   });
   window.ipcRenderer.on('peard:seek-to', (_, t: number) => api!.seekTo(t));
   window.ipcRenderer.on('peard:seek-by', (_, t: number) => api!.seekBy(t));
@@ -367,6 +372,7 @@ async function onApiLoaded() {
     });
   });
   window.ipcRenderer.on('peard:set-queue-index', (_, index: number) => {
+    allowExplicitPlayback();
     const queue = document.querySelector<QueueElement>('#queue');
     queue?.dispatch({
       type: 'SET_INDEX',
@@ -451,6 +457,7 @@ async function onApiLoaded() {
   window.ipcRenderer.on(
     'peard:play-endpoint',
     (_, requestId: string, endpoint: unknown) => {
+      allowExplicitPlayback();
       // Same event YouTube Music fires when a song / "Start radio" / playlist is clicked
       const app = document.querySelector('ytmusic-app');
       app?.dispatchEvent(

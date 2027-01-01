@@ -5,6 +5,8 @@ import {
   SONG_STATE_REQUEST,
 } from './timer';
 
+import { nextTrack, togglePlay } from '../../providers/player-ui';
+
 import type { RendererContext } from '@/types/contexts';
 import type { MusicPlayer } from '@/types/music-player';
 
@@ -14,10 +16,18 @@ type SongPlayer = Pick<
 >;
 
 let songEndArmed = false;
+let cancelNextPlay: (() => void) | undefined;
+export const allowExplicitPlayback = () => cancelNextPlay?.();
+export const nextTrackFromIpc = (source: unknown, root = document) => {
+  if (source !== 'automatic') allowExplicitPlayback();
+  nextTrack(root);
+};
+export const togglePlaybackFromIpc = (root = document) =>
+  togglePlay(root, allowExplicitPlayback);
 export const canCrossfadeAutomatically = (source: { paused: boolean }) =>
-  !songEndArmed && !source.paused;
+  !songEndArmed && !cancelNextPlay && !source.paused;
 
-const NEXT_PLAY_WINDOW_MS = 500;
+const NEXT_PLAY_WINDOW_MS = 10_000;
 
 export const createSongEndRenderer = (
   document: Document,
@@ -50,6 +60,7 @@ export const createSongEndRenderer = (
   });
   const clearNextPlay = () => {
     clearTimeout(nextPlayTimeout);
+    cancelNextPlay = undefined;
     document.removeEventListener('playing', pauseNextPlay, true);
     document.removeEventListener('pointerdown', cancelForInput, true);
     document.removeEventListener('keydown', cancelForInput, true);
@@ -58,9 +69,9 @@ export const createSongEndRenderer = (
     if (event.isTrusted) clearNextPlay();
   };
   const pauseNextPlay = (event: Event) => {
-    if (event.target !== currentVideo() || isAd()) return;
-    clearNextPlay();
+    if (event.target !== currentVideo()) return;
     if (now() < nextPlayDeadline) pause();
+    else clearNextPlay();
   };
   const events = ['timeupdate', 'ended', 'seeking', 'seeked'] as const;
   const unlisten = () => {
@@ -91,15 +102,14 @@ export const createSongEndRenderer = (
     );
     if (!stop) return;
     const finished = id;
-    setState(0);
     pause();
-    if (ended) {
-      nextPlayDeadline = now() + NEXT_PLAY_WINDOW_MS;
-      document.addEventListener('playing', pauseNextPlay, true);
-      document.addEventListener('pointerdown', cancelForInput, true);
-      document.addEventListener('keydown', cancelForInput, true);
-      nextPlayTimeout = setTimeout(clearNextPlay, NEXT_PLAY_WINDOW_MS);
-    }
+    setState(0);
+    cancelNextPlay = clearNextPlay;
+    nextPlayDeadline = now() + NEXT_PLAY_WINDOW_MS;
+    document.addEventListener('playing', pauseNextPlay, true);
+    document.addEventListener('pointerdown', cancelForInput, true);
+    document.addEventListener('keydown', cancelForInput, true);
+    nextPlayTimeout = setTimeout(clearNextPlay, NEXT_PLAY_WINDOW_MS);
     finish(finished);
   };
   const setState = (preset: number) => {

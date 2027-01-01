@@ -140,23 +140,23 @@ const skipCurrent = (
   songInfo: SongInfo,
   dislike: boolean,
 ) => {
-  const controls = getSongControls(window);
+  const skip = () => window.webContents.send('peard:next-video', 'automatic');
   lastSkippedVideoId = songInfo.videoId;
   lastSkipAt = Date.now();
 
   if (dislike) {
-    controls.dislike();
+    getSongControls(window).dislike();
     clearSkipTimer();
     skipTimer = setTimeout(() => {
       if (lastSongInfo?.videoId == songInfo.videoId) {
-        controls.next();
+        skip();
       }
       skipTimer = null;
     }, DISLIKE_THEN_SKIP_MS);
     return;
   }
 
-  controls.next();
+  skip();
 };
 
 const maybeSkip = (window: Electron.BrowserWindow, songInfo: SongInfo) => {

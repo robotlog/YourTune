@@ -4,9 +4,12 @@ import { expect, test } from '@playwright/test';
 import { Window } from 'happy-dom';
 
 import {
+  allowExplicitPlayback,
   canCrossfadeAutomatically,
   createSongEndRenderer,
+  nextTrackFromIpc,
   requestSongEndState,
+  togglePlaybackFromIpc,
 } from '../src/plugins/sleep-timer/renderer';
 import {
   connectSongEndBackend,
@@ -90,7 +93,9 @@ const songFixture = () => {
   const window = new Window();
   const document = window.document as unknown as Document;
   document.body.innerHTML = '<div id="movie_player"><video></video></div>';
+  let videoId = 'song';
   let time = 30;
+  let duration = 100;
   let ad = 0;
   let pauses = 0;
   let playing = true;
@@ -105,15 +110,16 @@ const songFixture = () => {
   const renderer = createSongEndRenderer(document, (id) => finished.push(id), () => now);
   renderer.setPlayer({
     getAdState: () => ad,
-    getVideoData: () => ({ video_id: 'song' }) as ReturnType<
+    getVideoData: () => ({ video_id: videoId }) as ReturnType<
       Parameters<typeof renderer.setPlayer>[0]['getVideoData']
     >,
     getCurrentTime: () => time,
-    getDuration: () => 100,
+    getDuration: () => duration,
   });
   return {
     document, renderer, finished, video,
     pauses: () => pauses,
+    song: (id: string, length = 100) => { videoId = id; duration = length; },
     time: (value: number) => { time = value; },
     ad: (value: number) => { ad = value; },
     play: (value = true) => { playing = value; },
@@ -234,27 +240,178 @@ test('sleep timer wiring: ads and metadata do not stop; a replacement video and 
   f.event('ended');
   expect(f.pauses()).toBe(1);
   expect(f.finished).toEqual([1]);
-  expect(canCrossfadeAutomatically({ paused: false })).toBe(true);
   f.play();
   f.event('playing');
   expect(f.pauses()).toBe(2);
+  expect(canCrossfadeAutomatically({ paused: false })).toBe(false);
   f.play();
   f.event('playing');
+  expect(f.pauses()).toBe(3);
+  f.renderer.stop();
+  f.play();
+  f.event('playing');
+  expect(f.pauses()).toBe(3);
+  expect(canCrossfadeAutomatically(f.video())).toBe(true);
+});
+
+for (const [stopEvent, emptiedAt, playAt, playingAt] of [
+  ['timeupdate', 171, 474, 978],
+  ['ended', 146, 356, 611],
+] as const) {
+  test(`sleep timer wiring: ${stopEvent} stops the measured autoplay sequence`, () => {
+    const f = songFixture();
+    f.time(99);
+    f.renderer.setState(1);
+    f.time(stopEvent === 'ended' ? 100 : 99.5);
+    f.event(stopEvent);
+    expect(f.finished).toEqual([1]);
+    expect(f.video().paused).toBe(true);
+
+    f.jump(emptiedAt);
+    f.song('next');
+    f.time(0);
+    f.event('emptied');
+    f.jump(playAt - emptiedAt);
+    f.play();
+    f.event('play');
+    const crossfadeBeforePlaying = canCrossfadeAutomatically(f.video());
+    f.jump(playingAt - playAt);
+    f.event('playing');
+    expect(f.video().paused).toBe(true);
+    expect(f.pauses()).toBe(2);
+    expect(crossfadeBeforePlaying).toBe(false);
+    f.renderer.stop();
+  });
+}
+
+test('sleep timer wiring: pauses both an intervening ad and the next song', () => {
+  const f = songFixture();
+  f.renderer.setState(1);
+  f.event('ended');
+  f.jump(611);
+  f.ad(1);
+  f.play();
+  f.event('playing');
+  expect(f.video().paused).toBe(true);
   expect(f.pauses()).toBe(2);
+  expect(f.finished).toEqual([1]);
+  f.ad(0);
+  f.song('next');
+  f.time(0);
+  f.event('emptied');
+  f.jump(9_999 - 611);
+  f.play();
+  f.event('playing');
+  expect(f.video().paused).toBe(true);
+  expect(f.pauses()).toBe(3);
   f.renderer.stop();
 });
+
+test('sleep timer wiring: a page retry stays paused without explicit playback', () => {
+  const f = songFixture();
+  f.renderer.setState(1);
+  f.event('ended');
+  for (const count of [2, 3]) {
+    f.jump(611);
+    f.play();
+    f.event('play');
+    f.event('playing');
+    expect(f.video().paused).toBe(true);
+    expect(f.pauses()).toBe(count);
+  }
+  f.renderer.stop();
+});
+
+for (const transition of ['changed', 'wrapped']) {
+  test(`sleep timer wiring: ${transition} pauses already-started playback and later autoplay`, () => {
+    const f = songFixture();
+    f.time(98);
+    f.renderer.setState(1);
+    if (transition === 'changed') f.song('next', 110);
+    else f.time(0.2);
+    f.event('timeupdate');
+    expect(f.finished).toEqual([1]);
+    expect(f.video().paused).toBe(true);
+    f.jump(978);
+    f.play();
+    f.event('playing');
+    expect(f.video().paused).toBe(true);
+    expect(f.pauses()).toBe(2);
+    f.renderer.stop();
+  });
+}
 
 test('sleep timer wiring: a later play is not paused even if cleanup is throttled', () => {
   const f = songFixture();
   f.renderer.setState(1);
   f.event('ended');
   expect(f.pauses()).toBe(1);
-  f.jump(500);
+  f.jump(10_000);
   f.play();
   f.event('playing');
   expect(f.pauses()).toBe(1);
+  expect(canCrossfadeAutomatically(f.video())).toBe(true);
   f.renderer.stop();
 });
+
+test('sleep timer wiring: explicit IPC playback clears the guard without cancelling an active preset', () => {
+  const f = songFixture();
+  f.renderer.setState(1);
+  allowExplicitPlayback();
+  expect(canCrossfadeAutomatically(f.video())).toBe(false);
+  f.event('ended');
+  expect(f.finished).toEqual([1]);
+  f.play();
+  f.event('playing');
+  expect(f.pauses()).toBe(2);
+
+  allowExplicitPlayback();
+  f.play();
+  f.event('playing');
+  expect(f.video().paused).toBe(false);
+  expect(f.pauses()).toBe(2);
+  expect(canCrossfadeAutomatically(f.video())).toBe(true);
+  f.renderer.stop();
+});
+
+for (const source of ['automatic', undefined] as const) {
+  test(`sleep timer wiring: ${source ?? 'user'} Next during the guard`, () => {
+    const f = songFixture();
+    const next = () => {
+      f.song('next');
+      f.play();
+    };
+    Object.assign(f.document.querySelector('#movie_player')!, { nextVideo: next });
+    f.renderer.setState(1);
+    f.event('ended');
+    nextTrackFromIpc(source, f.document);
+    expect(f.video().paused).toBe(false);
+    f.event('playing');
+    expect(f.video().paused).toBe(source === 'automatic');
+    f.renderer.stop();
+  });
+}
+
+for (const [state, starts] of [[1, false], [3, false], [2, true]] as const) {
+  test(`sleep timer wiring: IPC toggle from player state ${state}`, () => {
+    const f = songFixture();
+    const calls: string[] = [];
+    Object.assign(f.document.querySelector('#movie_player')!, {
+      getPlayerState: () => state,
+      playVideo: () => { calls.push('play'); f.play(); },
+      pauseVideo: () => { calls.push('pause'); f.play(false); },
+    });
+    f.renderer.setState(1);
+    f.event('ended');
+    f.play(!starts);
+    togglePlaybackFromIpc(f.document);
+    expect(calls).toEqual([starts ? 'play' : 'pause']);
+    if (!starts) f.play(); // An automatic restart after the explicit pause.
+    f.event('playing');
+    expect(f.video().paused).toBe(!starts);
+    f.renderer.stop();
+  });
+}
 
 test('sleep timer wiring: only trusted input cancels the next-play guard', () => {
   for (const input of ['pointerdown', 'keydown']) {
@@ -271,6 +428,7 @@ test('sleep timer wiring: only trusted input cancels the next-play guard', () =>
     f.play();
     f.event('playing');
     expect(f.pauses()).toBe(2);
+    expect(canCrossfadeAutomatically(f.video())).toBe(true);
     f.renderer.stop();
   }
 });
